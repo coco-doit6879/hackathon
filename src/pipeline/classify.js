@@ -35,6 +35,7 @@ export function classifySchema(track) {
 export async function classify(pre, item, track, ctx = {}) {
   if (llmEnabled()) {
     try {
+      const shots = fewShot(track, pre.original);
       const topics = track.topics.map((t) => `- ${t.id}: ${t.label} — ${t.description}`).join("\n");
       const result = await structured({
         schema: classifySchema(track),
@@ -48,7 +49,8 @@ export async function classify(pre, item, track, ctx = {}) {
           `- medium: one customer's problem or complaint (an error, lag, crash, slow support)\n` +
           `- high: strong anger, money lost/charged wrongly, account takeover, repeated failure over days\n` +
           `- critical: ONLY explicit legal threats, going to press/authorities, data leak/security breach, safety, or a confirmed mass outage\n` +
-          `needs_reply=false only for spam, pure tags of friends with no question, or emoji-only reactions.`,
+          `needs_reply=false only for spam, pure tags of friends with no question, or emoji-only reactions.` +
+          (shots ? `\n\nLabeled examples from this brand (follow the same labeling):\n${shots}` : ""),
         user:
           `Platform: ${item.platform || "facebook"}\n` +
           (item.post_context ? `Post being commented on: ${item.post_context}\n` : "") +
@@ -61,6 +63,25 @@ export async function classify(pre, item, track, ctx = {}) {
     }
   }
   return { ...mockClassify(pre, track), engine: "mock" };
+}
+
+/**
+ * Up to 2 labeled examples per topic (topic + sentiment), taken from examples.json or samples.json.
+ * The comment being classified is left out, so evaluating on the samples stays fair (leave-one-out).
+ */
+export function fewShot(track, text, perTopic = Number(process.env.FEW_SHOT ?? 2)) {
+  if (!perTopic) return "";
+  const self = fold(text || "").trim();
+  const pool = (track.examples || []).filter((e) => e.expected?.topic && fold(e.text).trim() !== self);
+  const picked = track.topics.flatMap((t) => {
+    const mine = pool.filter((e) => e.expected.topic === t.id);
+    // prefer different sentiments within a topic so the model sees both sides
+    const out = [];
+    for (const e of mine) if (out.length < perTopic && !out.some((o) => o.expected.sentiment === e.expected.sentiment)) out.push(e);
+    for (const e of mine) if (out.length < perTopic && !out.includes(e)) out.push(e);
+    return out;
+  });
+  return picked.map((e) => `- "${e.text}" -> topic=${e.expected.topic}${e.expected.sentiment ? `, sentiment=${e.expected.sentiment}` : ""}`).join("\n");
 }
 
 /**

@@ -34,6 +34,7 @@ Lần đầu, lệnh này tải model `qwen2.5:7b` (~4.7 GB), các lần sau dù
 - Chủ đề đúng 83–92%, cảm xúc đúng 83%. Model local cho kết quả hơi khác giữa các lần chạy.
 - Lần gọi đầu mất khoảng 1,5 phút để nạp model lên GPU (~5,3 GB VRAM). Sau đó mỗi bình luận khoảng 10 giây.
 - **Trước khi demo, nhớ gửi thử 1 bình luận** để model nạp sẵn. Model ở lại GPU 30 phút.
+- Prompt phân loại kèm **ví dụ mẫu có nhãn** (few-shot): tối đa 2 câu mỗi chủ đề, lấy từ `examples.json` của track (nếu có), không thì từ `samples.json`. Câu đang được chấm luôn bị loại khỏi ví dụ. Ngày thi, thêm vài câu thật của BTC có nhãn vào `tracks/<track>/examples.json` là model local khá lên rõ. Tắt bằng `FEW_SHOT=0`.
 - Model nhỏ hay gắn mức khẩn "critical" quá tay. Pipeline chỉ giữ "critical" khi khớp từ khoá khủng hoảng hoặc chủ đề bắt buộc chuyển cấp trong `track.json`, còn lại hạ xuống "high".
 
 Ollama cũng mở cổng `11434` ra máy host, nên chạy `npm start` ngoài Docker vẫn gọi được AI local. Thêm vào `.env`: `LLM_PROVIDER=ollama`.
@@ -84,13 +85,26 @@ Mở http://localhost:3000, bấm **▶ Chạy dữ liệu mẫu**. Track có th
    npm run new-track -- "Tên track" --brand "TênBrand" --brief "dán đề bài BTC vào đây" --kb faq.txt
    ```
 
-4. **BTC đưa dataset?** Chạy đánh giá hàng loạt (CSV/JSON, cột `text`/`comment`/`content`, tuỳ chọn `topic`/`sentiment` để chấm):
+4. **BTC đưa dataset?** Cách nhanh nhất: **kéo thả file vào dashboard** (xem mục "Tải file lên" bên dưới). Hoặc chạy đánh giá hàng loạt bằng lệnh (CSV / Excel .xlsx / JSON):
 
    ```powershell
    npm run eval -- --track 1 --input data.csv --out results.json
    ```
 
 5. Demo: chạy mẫu → mở bình luận **khủng hoảng** (chuyển cấp) → bình luận **mỉa mai** → **sửa / viết lại theo góp ý** → **duyệt & đăng** → chỉ vào số liệu (độ chính xác, % tự động hoá, độ trễ). Track 3: bấm **⚡ Giả lập sự cố** → xác nhận → trả lời hàng loạt → đã khắc phục.
+
+## Tải file lên (CSV / Excel)
+
+Kéo thả file vào bất kỳ chỗ nào trên dashboard, hoặc bấm khung **📄 Tải file bình luận lên**.
+- Nhận `.csv` (dấu phẩy hoặc chấm phẩy, như Excel bản tiếng Việt hay xuất), `.xlsx`, `.json`. File `.xls` cũ thì mở bằng Excel và lưu lại dạng `.xlsx`.
+- Tên cột được nhận dạng lỏng, có dấu hay không dấu đều được:
+  - nội dung: `text`, `comment`, `content`, `nội dung`, `bình luận`, `Nội dung bình luận`… Không có cột nào khớp thì lấy cột chữ dài nhất.
+  - người viết: `author`, `name`, `tên`, `Tên khách hàng`… · kênh: `platform`, `kênh`, `nền tảng`
+  - thời gian: `created_at`, `time`, `thời gian`, `ngày`… (ô ngày giờ của Excel đọc đúng)
+  - nhãn để chấm: `topic` / `chủ đề`, `sentiment` / `cảm xúc`. Có nhãn thì ô thống kê hiện độ chính xác.
+- File được xử lý nền, 4 bình luận song song. Dashboard hiện thanh tiến độ và danh sách đầy dần. Dashboard cũng hiện cột nào đã được nhận, để kiểm tra nhanh file của BTC.
+- Mặc định tối đa 500 dòng mỗi file (`UPLOAD_MAX` trong `.env`). Với model local khoảng 10 giây mỗi bình luận, 100 dòng mất khoảng 4–5 phút.
+- API: `POST /api/upload {filename, data: <base64>}`. Tiến độ nằm trong `GET /api/state` → `upload`.
 
 ## Xu hướng cảm xúc theo giờ (social listening)
 
@@ -136,6 +150,7 @@ src/
   store.js / publisher.js hàng đợi JSON + audit log  ·  đăng mock / Facebook
   trend.js                xu hướng cảm xúc theo giờ (đếm theo giờ địa phương, chỉ số ròng, giờ căng nhất)
   incident.js             phát hiện sự cố diện rộng (spike so với mức nền), tóm tắt, thông báo chung
+  ingest.js               đọc CSV / Excel / JSON, nhận dạng tên cột tiếng Việt
 tracks/1-product-subscription | 2-promotion-engagement | 3-technical-complaint | _template
 public/index.html         dashboard duyệt bài
 docs/research.md          nghiên cứu đề + dự án tham khảo + hướng nâng cấp
@@ -143,7 +158,7 @@ docs/research.md          nghiên cứu đề + dự án tham khảo + hướng 
 
 ## API
 
-`POST /api/process` `{text, author, platform, post_context, created_at?, comment_id?, thread_id?}` · `POST /api/simulate-spike {n}` · `POST /api/incidents/:id/ack|reply-all|resolve` · `POST /api/ingest` `[...]` (webhook hàng loạt) · `GET /api/state` · `POST /api/items/:id/approve|reject|regenerate` · `POST /api/track {id}`
+`POST /api/upload` `{filename, data}` · `POST /api/process` `{text, author, platform, post_context, created_at?, comment_id?, thread_id?}` · `POST /api/simulate-spike {n}` · `POST /api/incidents/:id/ack|reply-all|resolve` · `POST /api/ingest` `[...]` (webhook hàng loạt) · `GET /api/state` · `POST /api/items/:id/approve|reject|regenerate` · `POST /api/track {id}`
 
 ## Ghi chú
 

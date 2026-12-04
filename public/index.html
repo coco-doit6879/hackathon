@@ -58,6 +58,13 @@ textarea { width: 100%; min-height: 110px; resize: vertical; }
 .a-incident { background: #7c2d12; color: #fff; border-color: #7c2d12; }
 #incidents { padding: 16px 20px 0; display: flex; flex-direction: column; gap: 10px; }
 #incidents:empty { display: none; }
+.drop { margin-top: 12px; border: 1.5px dashed var(--line); text-align: center; cursor: pointer; transition: border-color .15s, background .15s; }
+.drop:hover, .drop:focus-visible, .drop.over, body.dragging .drop { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+.drop .muted { font-size: 12px; margin-top: 4px; }
+.progress { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 8px; }
+.progress i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+#uploadStatus { text-align: left; font-size: 13px; margin-top: 8px; }
+#uploadStatus:empty { display: none; }
 .incident { border: 2px solid var(--crit); border-radius: 12px; padding: 12px 14px; background: var(--panel); display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; }
 .incident.acknowledged { border-color: var(--mix); }
 .incident.resolved { border-color: var(--line); opacity: .75; }
@@ -146,6 +153,12 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
       <textarea id="text" placeholder="Dán bình luận vào đây…" style="min-height:70px"></textarea>
       <div class="actions"><button class="primary" id="send">Xử lý</button></div>
     </div>
+    <div class="card drop" id="drop" tabindex="0" role="button" aria-label="Tải file bình luận lên">
+      <b>📄 Tải file bình luận lên</b>
+      <div class="muted">Kéo thả hoặc bấm để chọn file CSV, Excel (.xlsx) hoặc JSON. Cột nội dung: text / comment / nội dung / bình luận.<br>Có cột topic / sentiment thì dashboard tính luôn độ chính xác.</div>
+      <input type="file" id="file" accept=".csv,.xlsx,.json,.txt" hidden>
+      <div id="uploadStatus"></div>
+    </div>
     <div class="card" style="margin-top:12px">
       <div class="tabs" id="tabs"></div>
       <div class="list" id="list"></div>
@@ -175,7 +188,33 @@ async function refresh() {
     : "Offline (mock) - chưa cấu hình LLM";
   document.querySelectorAll("#pilot button").forEach((b) => b.classList.toggle("on", (b.dataset.auto === "true") === state.auto_post));
   $("#spike").hidden = !state.incident_enabled;
+  renderUpload();
   renderIncidents(); renderStats(); renderList(); loadTrend(); if (selected) renderDetail(state.items.find((i) => i.id === selected));
+}
+
+let uploadTimer = null;
+function renderUpload() {
+  const u = state.upload;
+  if (!u) { $("#uploadStatus").innerHTML = ""; return; }
+  const cols = Object.entries(u.mapping || {}).map(([f, h]) => `${f} ← "${esc(h)}"`).join(", ");
+  $("#uploadStatus").innerHTML = `<b>${esc(u.name)}</b>: ${u.running ? `đang xử lý ${u.done}/${u.total}…` : `xong ${u.total - u.failed}/${u.total} dòng`}
+    ${u.failed ? `<span class="warn"> · ${u.failed} lỗi</span>` : ""}${u.skipped ? ` · bỏ ${u.skipped} dòng trống` : ""}${u.truncated ? `<span class="warn"> · cắt bớt ${u.truncated} dòng (UPLOAD_MAX)</span>` : ""}
+    <div class="progress"><i style="width:${(100 * u.done) / u.total}%"></i></div>
+    <div class="muted">Cột đã nhận: ${cols}</div>`;
+  // poll while the job runs; the list fills in as comments are processed
+  if (u.running && !uploadTimer) uploadTimer = setInterval(refresh, 2000);
+  if (!u.running && uploadTimer) { clearInterval(uploadTimer); uploadTimer = null; }
+}
+
+async function uploadFile(f) {
+  if (!f) return;
+  if (f.size > 15e6) return alert("File quá lớn (tối đa 15 MB)");
+  $("#uploadStatus").textContent = `Đang tải ${f.name}…`;
+  const buf = new Uint8Array(await f.arrayBuffer());
+  let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  try { await api("/api/upload", { filename: f.name, data: btoa(bin) }); filter = "all"; }
+  catch (err) { $("#uploadStatus").innerHTML = `<span class="warn">${esc(err.message)}</span>`; return; }
+  refresh();
 }
 
 function renderIncidents() {
@@ -454,6 +493,15 @@ $("#pilot").addEventListener("click", async (e) => {
 });
 $("#spike").onclick =async (e) => { e.target.disabled = true; e.target.textContent = "Đang bơm bình luận…"; try { await api("/api/simulate-spike", { n: 8 }); } catch (err) { alert(err.message); } e.target.disabled = false; e.target.textContent = "⚡ Giả lập sự cố"; filter = "incident"; refresh(); };
 $("#reset").onclick = async () => { if (confirm("Xoá toàn bộ hàng đợi của track này?")) { await api("/api/reset", {}); selected = null; $("#detail").innerHTML = '<div class="empty">Chọn một bình luận</div>'; refresh(); } };
+$("#drop").onclick = () => $("#file").click();
+$("#drop").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#file").click(); } };
+$("#file").onchange = (e) => { uploadFile(e.target.files[0]); e.target.value = ""; };
+// drop anywhere on the page
+let dragDepth = 0;
+addEventListener("dragenter", (e) => { if (e.dataTransfer?.types.includes("Files")) { dragDepth++; document.body.classList.add("dragging"); } });
+addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); } });
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", (e) => { e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging"); uploadFile(e.dataTransfer.files[0]); });
 $("#track").onchange = async (e) => { await api("/api/track", { id: e.target.value }); selected = null; refresh(); };
 
 (async () => {

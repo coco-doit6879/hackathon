@@ -39,7 +39,10 @@ export function loadTrack(input) {
   const kb = kbFiles.flatMap((f) => chunkMarkdown(fs.readFileSync(path.join(kbDir, f), "utf8"), f));
   const samplesPath = path.join(dir, "samples.json");
   const samples = fs.existsSync(samplesPath) ? JSON.parse(fs.readFileSync(samplesPath, "utf8")) : [];
-  return { ...track, id, kb, samples };
+  // optional labeled examples for few-shot prompting; falls back to samples with "expected"
+  const examplesPath = path.join(dir, "examples.json");
+  const examples = fs.existsSync(examplesPath) ? JSON.parse(fs.readFileSync(examplesPath, "utf8")) : samples;
+  return { ...track, id, kb, samples, examples };
 }
 
 /** Split a markdown file into chunks at "## " headings. A line "tags: a, b" adds topic tags. */

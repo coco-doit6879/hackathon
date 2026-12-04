@@ -9,6 +9,7 @@ import { store, stats } from "./store.js";
 import { publish } from "./publisher.js";
 import { llmEnabled, model, provider, llmStatus } from "./llm.js";
 import { sentimentTrend } from "./trend.js";
+import { parseFile } from "./ingest.js";
 import { incidentStore, syncIncidents, summarize, timeline, personalize, groupOf } from "./incident.js";
 
 const argTrack = process.argv.find((a, i) => process.argv[i - 1] === "--track");
@@ -24,6 +25,26 @@ async function pool(list, n, fn) {
 const threadOf = (item) => item.thread_id
   ? store.all(track.id).filter((x) => x.input.thread_id === item.thread_id).map((x) => `${x.input.author}: ${x.input.text}`)
   : [];
+
+// One upload at a time, processed in the background; the dashboard reads progress from /api/state
+let upload = null;
+async function startUpload(name, buf) {
+  if (upload?.running) throw Object.assign(new Error("Đang xử lý một file khác, đợi xong đã"), { code: 409 });
+  const { items, mapping, skipped } = await parseFile(name, buf);
+  if (!items.length) throw Object.assign(new Error("Không tìm thấy dòng nào có nội dung bình luận"), { code: 400 });
+  const max = Number(process.env.UPLOAD_MAX || 500);
+  const list = items.slice(0, max);
+  // Rows without a timestamp are spread 17 min apart, newest last, so they don't look like a burst
+  list.forEach((it, k) => { it.created_at ||= new Date(Date.now() - (list.length - k) * 17 * 60_000).toISOString(); });
+  upload = { name, track: track.id, total: list.length, done: 0, failed: 0, skipped, truncated: items.length - list.length, mapping, running: true, started_at: new Date().toISOString() };
+  const job = upload;
+  store.audit({ type: "upload", name, rows: list.length });
+  pool(list, 4, async (it) => {
+    try { if (job.track === track.id) await processOne(it); else job.failed++; } catch (e) { job.failed++; job.error = e.message; }
+    job.done++;
+  }).finally(() => { job.running = false; job.finished_at = new Date().toISOString(); });
+  return job;
+}
 
 async function processOne(raw) {
   const result = await runPipeline(raw, track, { thread: threadOf(raw) });
@@ -91,6 +112,7 @@ const routes = {
     incident_enabled: Boolean(track.incident),
     incident_window: track.incident?.window_minutes,
     incidents: incidentView(),
+    upload: upload?.track === track.id ? upload : null,
   }),
   "GET /api/trend": ({ query }) => sentimentTrend(store.all(track.id), {
     hours: Math.min(Math.max(Number(query.get("hours")) || 12, 1), 168),
@@ -153,6 +175,8 @@ const routes = {
     return inc;
   },
   "POST /api/process": async ({ body }) => processOne(body),
+  // body: { filename, data: base64 } - CSV / .xlsx / JSON
+  "POST /api/upload": async ({ body }) => startUpload(String(body.filename || "upload.csv"), Buffer.from(String(body.data || ""), "base64")),
   "POST /api/ingest": async ({ body }) => pool(Array.isArray(body) ? body : body.items, 4, processOne),
   // Samples are spread over the last ~8 hours (a normal day); use /api/simulate-spike for a burst
   "POST /api/samples": async () => {
@@ -203,7 +227,8 @@ http.createServer(async (req, res) => {
       if (m) { id = decodeURIComponent(m[2]); key = `${req.method} /api/${m[1]}/:id/${m[3]}`; }
       const handler = routes[key];
       if (!handler) return send(404, { error: "not found" });
-      let raw = ""; for await (const c of req) raw += c;
+      const chunks = []; for await (const c of req) chunks.push(c);
+      const raw = Buffer.concat(chunks).toString("utf8"); // decode once, so multi-byte chars split across chunks stay intact
       const body = raw ? JSON.parse(raw) : {};
       if (m?.[1] === "incidents" && !incidentStore.get(id)) return send(404, { error: "incident not found" });
       if (m?.[1] === "items" && !store.get(id)) return send(404, { error: "item not found" });
@@ -216,7 +241,7 @@ http.createServer(async (req, res) => {
     fs.createReadStream(file).pipe(res);
   } catch (e) {
     console.error(e);
-    send(500, { error: e.message });
+    send(e.code >= 400 && e.code < 500 ? e.code : 500, { error: e.message });
   }
 }).listen(PORT, () => {
   console.log(`AI Social Responder · track: ${track.name} · engine: ${llmEnabled() ? `${provider()} · ${model()}` : "mock (no API key)"}`);
