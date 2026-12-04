@@ -1,0 +1,89 @@
+{
+  "name": "TRACK NAME",
+  "aliases": [],
+  "description": "Mô tả track",
+  "brand": {
+    "name": "BrandName",
+    "voice": "Thân thiện, rõ ràng, ngắn gọn.",
+    "pronoun": "bạn",
+    "self": "BrandName",
+    "signature": ""
+  },
+  "topics": [
+    {
+      "id": "faq",
+      "label": "Câu hỏi thường gặp",
+      "description": "hỏi thông tin",
+      "keywords": [
+        "bao nhiêu",
+        "như thế nào",
+        "ở đâu"
+      ],
+      "auto_reply": true,
+      "playbook": "Trả lời theo KB."
+    },
+    {
+      "id": "complaint",
+      "label": "Khiếu nại",
+      "description": "phàn nàn, bức xúc",
+      "keywords": [
+        "tệ",
+        "lỗi",
+        "thất vọng"
+      ],
+      "auto_reply": false,
+      "playbook": "Xin lỗi, mời inbox."
+    },
+    {
+      "id": "other",
+      "label": "Khác",
+      "description": "còn lại",
+      "keywords": [],
+      "auto_reply": true,
+      "fallback": true,
+      "playbook": "Cảm ơn ngắn gọn."
+    }
+  ],
+  "escalation": {
+    "keywords": [
+      "kiện",
+      "luật sư",
+      "báo chí",
+      "lừa đảo",
+      "công an",
+      "bộ công thương",
+      "rò rỉ",
+      "hack",
+      "tẩy chay",
+      "bóc phốt"
+    ],
+    "topics": [],
+    "negative_requires_approval": true,
+    "min_confidence_auto": 0.85,
+    "assignee": "Team Billing"
+  },
+  "reply_rules": [
+    "Trả lời trong 2-4 câu, đi thẳng vào câu hỏi.",
+    "Có giá/quyền lợi thì ghi đúng như KB, kèm đơn vị (đ/tháng).",
+    "Vấn đề liên quan giao dịch cụ thể của khách: xin lỗi + mời inbox, không xử lý công khai."
+  ],
+  "forbidden": [
+    "chắc chắn hoàn tiền",
+    "lỗi do bạn",
+    "không phải lỗi của chúng tôi",
+    "gửi mật khẩu",
+    "gửi mã OTP"
+  ],
+  "platform_rules": {
+    "default": "bình luận công khai, ngắn gọn",
+    "tiktok": "rất ngắn (<150 ký tự), trẻ trung",
+    "facebook": "2-4 câu, có thể xuống dòng"
+  },
+  "max_reply_chars": 600,
+  "kpis": [
+    "Thời gian phản hồi đầu tiên",
+    "Tỉ lệ tự động hoá",
+    "Độ chính xác phân loại",
+    "Tỉ lệ bản nháp được duyệt không sửa"
+  ]
+}

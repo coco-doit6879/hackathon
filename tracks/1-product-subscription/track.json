@@ -1,0 +1,42 @@
+{
+  "name": "Product & Subscription Support",
+  "aliases": ["product", "subscription", "goi cuoc", "gói", "support", "track 1", "track1"],
+  "description": "Trả lời câu hỏi về sản phẩm, gói cước, thanh toán, gia hạn, huỷ, nâng cấp gói trên kênh social.",
+  "brand": {
+    "name": "NovaPlay",
+    "voice": "Thân thiện, rõ ràng, ngắn gọn, đưa thông tin chính xác. Dùng tối đa 1 emoji. Không dùng ngôn ngữ bán hàng dồn dập.",
+    "pronoun": "bạn",
+    "self": "NovaPlay",
+    "signature": "— NovaPlay Care 💙"
+  },
+  "topics": [
+    { "id": "plan_pricing", "label": "Gói cước & giá", "description": "hỏi giá, so sánh gói, quyền lợi từng gói", "keywords": ["gói", "giá", "bao nhiêu", "premium", "basic", "family", "quyền lợi", "khác nhau", "so sánh", "phí"], "auto_reply": true, "playbook": "Nêu giá + 1-2 quyền lợi chính, gợi ý gói phù hợp nếu khách nói nhu cầu." },
+    { "id": "billing_payment", "label": "Thanh toán & hoá đơn", "description": "phương thức thanh toán, bị trừ tiền, hoá đơn VAT, trừ tiền 2 lần", "keywords": ["thanh toán", "trừ tiền", "momo", "zalopay", "thẻ", "hoá đơn", "hóa đơn", "vat", "chuyển khoản", "2 lần", "bị trừ"], "auto_reply": false, "playbook": "Trấn an, không hứa hoàn tiền cụ thể, chuyển inbox để xác minh giao dịch." },
+    { "id": "renewal_cancel", "label": "Gia hạn & huỷ gói", "description": "tự động gia hạn, cách huỷ, huỷ rồi vẫn bị trừ", "keywords": ["gia hạn", "huỷ", "hủy", "ngừng", "tự động", "auto renew", "unsubscribe", "cancel"], "auto_reply": true, "playbook": "Hướng dẫn từng bước huỷ theo nền tảng thanh toán. Nếu đã huỷ mà vẫn bị trừ -> chuyển inbox." },
+    { "id": "upgrade_trial", "label": "Nâng cấp & dùng thử", "description": "dùng thử miễn phí, nâng/hạ gói, chuyển đổi gói", "keywords": ["dùng thử", "trial", "miễn phí", "nâng cấp", "hạ gói", "đổi gói", "upgrade", "7 ngày"], "auto_reply": true, "playbook": "Giải thích điều kiện dùng thử và cách tính tiền khi đổi gói." },
+    { "id": "account_device", "label": "Tài khoản & thiết bị", "description": "đăng nhập, số thiết bị, chia sẻ tài khoản, đổi email", "keywords": ["đăng nhập", "tài khoản", "thiết bị", "tivi", "tv", "chia sẻ", "mật khẩu", "email", "profile"], "auto_reply": true, "playbook": "Hướng dẫn ngắn; tuyệt đối không xin mật khẩu/OTP." },
+    { "id": "product_feature", "label": "Tính năng & nội dung", "description": "hỏi có phim/tính năng gì, tải offline, chất lượng 4K", "keywords": ["phim", "tải", "offline", "4k", "phụ đề", "tính năng", "có không", "nội dung", "chất lượng"], "auto_reply": true, "playbook": "Trả lời đúng tính năng theo KB; không hứa nội dung chưa có." },
+    { "id": "praise_general", "label": "Khen / chung chung", "description": "khen, cảm ơn, bình luận chung", "keywords": ["tuyệt", "thích", "hay", "cảm ơn", "xịn"], "auto_reply": true, "fallback": true, "playbook": "Cảm ơn ngắn gọn, cá nhân hoá, có thể gợi ý tính năng liên quan." }
+  ],
+  "escalation": {
+    "keywords": ["kiện", "luật sư", "báo chí", "lừa đảo", "công an", "bộ công thương", "rò rỉ", "hack", "tẩy chay", "bóc phốt"],
+    "topics": [],
+    "negative_requires_approval": true,
+    "min_confidence_auto": 0.85,
+    "assignee": "Team Billing"
+  },
+  "reply_rules": [
+    "Trả lời trong 2-4 câu, đi thẳng vào câu hỏi.",
+    "Có giá/quyền lợi thì ghi đúng như KB, kèm đơn vị (đ/tháng).",
+    "Vấn đề liên quan giao dịch cụ thể của khách: xin lỗi + mời inbox, không xử lý công khai.",
+    "Kết thúc bằng một câu mở (ví dụ: bạn cần NovaPlay hỗ trợ thêm gì không?) khi phù hợp."
+  ],
+  "forbidden": ["chắc chắn hoàn tiền", "lỗi do bạn", "không phải lỗi của chúng tôi", "gửi mật khẩu", "gửi mã OTP"],
+  "platform_rules": {
+    "default": "bình luận công khai, ngắn gọn",
+    "tiktok": "rất ngắn (<150 ký tự), trẻ trung",
+    "facebook": "2-4 câu, có thể xuống dòng"
+  },
+  "max_reply_chars": 600,
+  "kpis": ["Thời gian phản hồi đầu tiên", "Tỉ lệ tự động hoá", "Độ chính xác phân loại", "Tỉ lệ bản nháp được duyệt không sửa"]
+}

@@ -1,0 +1,68 @@
+{
+  "name": "Technical Issue & Complaint Handling",
+  "aliases": ["technical", "tech", "complaint", "issue", "ky thuat", "kỹ thuật", "khiếu nại", "loi", "track 3", "track3"],
+  "description": "Xử lý bình luận báo lỗi kỹ thuật và khiếu nại: phát hiện sự cố diện rộng, khoanh vùng lỗi, xoa dịu, chuyển cấp đúng đội và theo dõi SLA.",
+  "brand": {
+    "name": "NovaPlay",
+    "voice": "Điềm tĩnh, đồng cảm, chịu trách nhiệm. Xin lỗi chân thành một lần, sau đó tập trung vào bước xử lý cụ thể. Không đổ lỗi cho khách. Không dùng emoji khi khách đang bức xúc.",
+    "pronoun": "bạn",
+    "self": "NovaPlay",
+    "signature": "— NovaPlay Care"
+  },
+  "topics": [
+    { "id": "playback_error", "label": "Lỗi phát video", "description": "giật lag, đứng hình, không phát được, lỗi mã E-xxx", "keywords": ["lag", "giật", "đứng hình", "không xem được", "load", "quay vòng", "buffer", "lỗi e", "đen màn hình", "mất tiếng"], "auto_reply": true, "playbook": "Hỏi thiết bị/mạng, đưa 2-3 bước khắc phục từ KB, mời inbox nếu chưa được." },
+    { "id": "login_account", "label": "Lỗi đăng nhập / tài khoản", "description": "không đăng nhập được, bị đăng xuất, bị khoá, nghi bị hack", "keywords": ["đăng nhập", "đăng xuất", "khoá", "khóa", "bị hack", "mất tài khoản", "otp", "không vào được"], "auto_reply": false, "playbook": "Không xử lý công khai; hướng dẫn đổi mật khẩu & mời inbox. Nghi bị hack -> escalate." },
+    { "id": "app_crash", "label": "Ứng dụng crash / bug", "description": "app văng, không mở được, lỗi sau cập nhật, lỗi trên TV", "keywords": ["văng", "crash", "không mở", "cập nhật", "update", "bug", "tự thoát", "treo", "tivi", "tv"], "auto_reply": true, "playbook": "Cảm ơn đã báo lỗi, hỏi phiên bản app + thiết bị, đưa workaround nếu KB có." },
+    { "id": "outage", "label": "Sự cố diện rộng", "description": "nhiều người cùng báo sập, toàn hệ thống không truy cập được", "keywords": ["sập", "die", "toàn bộ", "ai cũng bị", "mọi người bị", "không truy cập", "down", "cả nhà"], "auto_reply": false, "playbook": "Dùng thông báo sự cố chuẩn, không đoán nguyên nhân, hẹn cập nhật." },
+    { "id": "service_complaint", "label": "Khiếu nại dịch vụ CSKH", "description": "chê chăm sóc khách hàng chậm, thái độ, chờ lâu", "keywords": ["không ai trả lời", "chờ", "thái độ", "chăm sóc", "tổng đài", "bao lâu", "mấy ngày", "cskh"], "auto_reply": false, "fallback": true, "playbook": "Nhận trách nhiệm, xin lỗi, cho mốc thời gian liên hệ cụ thể theo KB." },
+    { "id": "refund_compensation", "label": "Đòi hoàn tiền / đền bù", "description": "yêu cầu hoàn tiền, bồi thường do lỗi", "keywords": ["hoàn tiền", "đền bù", "bồi thường", "trả lại tiền", "refund"], "auto_reply": false, "playbook": "Không hứa số tiền; giải thích quy trình đền bù theo KB, chuyển Billing." }
+  ],
+  "incident": {
+    "window_minutes": 15,
+    "threshold": 4,
+    "baseline_windows": 8,
+    "spike_ratio": 3,
+    "assignee": "Kỹ thuật trực ca",
+    "groups": [
+      { "id": "streaming", "label": "Không xem được / giật lag diện rộng", "topics": ["playback_error", "outage"] },
+      { "id": "app", "label": "Ứng dụng crash hàng loạt", "topics": ["app_crash"] },
+      { "id": "login", "label": "Lỗi đăng nhập hàng loạt", "topics": ["login_account"] }
+    ],
+    "public_template": "NovaPlay đang ghi nhận sự cố ảnh hưởng đến việc truy cập của một số người dùng. Đội kỹ thuật đang khẩn trương xử lý và sẽ cập nhật tại fanpage và status.novaplay.vn. Thành thật xin lỗi vì sự bất tiện này.",
+    "resolved_template": "NovaPlay đã khắc phục xong sự cố. Bạn vui lòng thoát hẳn ứng dụng và mở lại. Nếu vẫn gặp lỗi, inbox fanpage để được hỗ trợ ngay. Cảm ơn bạn đã kiên nhẫn chờ đợi.",
+    "simulate": [
+      "Ủa NovaPlay bị gì vậy, xem phim cứ quay vòng mãi",
+      "Không xem được phim luôn, load hoài",
+      "app báo lỗi không phát được video, ai bị giống ko",
+      "Đang xem tập mới thì đứng hình, thoát ra vào lại cũng không được",
+      "Mọi người có bị không xem được NovaPlay không vậy?",
+      "giật lag kinh khủng tối nay, trả tiền mà xem kiểu này à",
+      "TV nhà mình cũng không load được phim nào",
+      "Màn hình đen thui, không phát được gì cả",
+      "sập rồi hả ad ơi, cả nhà không ai xem được",
+      "Lỗi phát video từ 8h tới giờ, bực ghê"
+    ]
+  },
+  "escalation": {
+    "keywords": ["kiện", "luật sư", "báo chí", "công an", "rò rỉ", "lộ thông tin", "bị hack", "lừa đảo", "tẩy chay", "bóc phốt", "livestream", "sập"],
+    "topics": ["outage"],
+    "negative_requires_approval": true,
+    "min_confidence_auto": 0.9,
+    "assignee": "Kỹ thuật trực ca + Trưởng CSKH"
+  },
+  "reply_rules": [
+    "Mở đầu bằng xin lỗi/đồng cảm 1 câu, không lặp lại xin lỗi nhiều lần.",
+    "Đưa bước xử lý cụ thể (đánh số nếu ≥2 bước) lấy từ KB.",
+    "Thu thập thông tin cần thiết qua inbox (thiết bị, phiên bản app, mã lỗi), không công khai.",
+    "Có mốc thời gian phản hồi tiếp theo nếu KB có.",
+    "Không đoán nguyên nhân sự cố khi chưa có xác nhận."
+  ],
+  "forbidden": ["lỗi do bạn", "do mạng nhà bạn", "không phải lỗi của chúng tôi", "chắc chắn hoàn tiền", "đã sửa xong"],
+  "platform_rules": {
+    "default": "lịch sự, rõ ràng",
+    "facebook": "2-5 câu, các bước đánh số",
+    "tiktok": "ngắn gọn, mời inbox"
+  },
+  "max_reply_chars": 700,
+  "kpis": ["Thời gian phát hiện sự cố (spike detection)", "Tỉ lệ escalation đúng", "Thời gian phản hồi theo mức khẩn cấp (SLA)", "Tỉ lệ giảm cảm xúc tiêu cực sau phản hồi"]
+}

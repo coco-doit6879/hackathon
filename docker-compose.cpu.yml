@@ -1,0 +1,5 @@
+# CPU-only override (laptop without NVIDIA GPU). Slower: expect 10-30 s per comment with a 7B model;
+# a smaller model helps:  LLM_MODEL=qwen2.5:3b docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d
+services:
+  ollama:
+    deploy: !reset {}

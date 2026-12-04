@@ -1,0 +1,14 @@
+[
+  { "author": "Thanh Hằng", "platform": "facebook", "post_context": "Minigame Đoán phim qua emoji 🌊🤫", "text": "Đáp án: Biển Lặng! @Mai Anh @Hoàng Yến vào chơi nè", "expected": { "topic": "participation", "sentiment": "positive" } },
+  { "author": "Khánh Duy", "platform": "facebook", "post_context": "Ưu đãi Hè Rực Rỡ giảm 50%", "text": "Mã giảm giá áp dụng đến bao giờ vậy ad?", "expected": { "topic": "promo_info", "sentiment": "neutral" } },
+  { "author": "Mỹ Linh", "platform": "facebook", "post_context": "Ưu đãi Hè Rực Rỡ giảm 50%", "text": "Nhập mã HERUCRO báo không áp dụng được, lừa à?", "expected": { "topic": "promo_complaint", "sentiment": "negative" } },
+  { "author": "Gia Bảo", "platform": "tiktok", "post_context": "Trailer Biển Lặng", "text": "Trailer đỉnh quá 🔥 khi nào chiếu vậy", "expected": { "topic": "content_reaction", "sentiment": "positive" } },
+  { "author": "Hữu Phước", "platform": "facebook", "post_context": "Minigame Đoán phim qua emoji", "text": "Khi nào công bố kết quả vậy ad, quay số kiểu gì", "expected": { "topic": "minigame_rules", "sentiment": "neutral" } },
+  { "author": "Ánh Tuyết", "platform": "facebook", "post_context": "Ưu đãi Hè Rực Rỡ", "text": "mua gói ở đâu, nhập mã ntn", "expected": { "topic": "lead_purchase", "sentiment": "neutral" } },
+  { "author": "Trọng Nhân", "platform": "facebook", "post_context": "Kết quả minigame tháng 5", "text": "Minigame gian lận, toàn người quen trúng, bóc phốt cho mọi người biết", "expected": { "topic": "promo_complaint", "sentiment": "negative" } },
+  { "author": "Phúc An", "platform": "instagram", "post_context": "Poster Mùa Hạ Năm Ấy", "text": "Poster đẹp xỉu 😍 có lồng tiếng không ạ", "expected": { "topic": "content_reaction", "sentiment": "positive" } },
+  { "author": "Hồng Nhung", "platform": "facebook", "post_context": "Kết quả minigame tháng 5", "text": "Mình trúng giải tháng trước mà chưa nhận được quà", "expected": { "topic": "promo_complaint", "sentiment": "negative" } },
+  { "author": "Vũ Minh", "platform": "facebook", "post_context": "Trailer Biển Lặng", "text": "Phim Việt dạo này chán, chắc lại dở thôi", "expected": { "topic": "content_reaction", "sentiment": "negative" } },
+  { "author": "Tài Lộc", "platform": "facebook", "post_context": "Minigame", "text": "Vay tiền online nhanh 5 phút, click link https://vay.xyz https://abc.xyz", "expected": { "topic": "content_reaction", "sentiment": "neutral" } },
+  { "author": "Diễm My", "platform": "facebook", "post_context": "Minigame Đoán phim qua emoji", "text": "😍😍😍", "expected": { "topic": "participation", "sentiment": "positive" } }
+]

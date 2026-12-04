@@ -1,0 +1,16 @@
+[
+  { "author": "Minh Anh", "platform": "facebook", "text": "Gói premium bao nhiêu tiền 1 tháng vậy ad? xem đc mấy máy", "expected": { "topic": "plan_pricing", "sentiment": "neutral" } },
+  { "author": "Tuấn Trần", "platform": "facebook", "text": "Mình bị trừ tiền 2 lần tháng này qua momo, sđt 0912345678 ad check giúp với", "expected": { "topic": "billing_payment", "sentiment": "negative" } },
+  { "author": "Hà Linh", "platform": "facebook", "text": "huỷ gói kiểu gì vậy mn, mình đăng ký qua iphone", "expected": { "topic": "renewal_cancel", "sentiment": "neutral" } },
+  { "author": "Quang Huy", "platform": "tiktok", "text": "dùng thử 7 ngày có bị trừ tiền ko", "expected": { "topic": "upgrade_trial", "sentiment": "neutral" } },
+  { "author": "Ngọc Mai", "platform": "facebook", "text": "Đã huỷ gia hạn rồi mà vẫn bị trừ 109k, dịch vụ tệ thật sự, thất vọng", "expected": { "topic": "renewal_cancel", "sentiment": "negative" } },
+  { "author": "Bảo Châu", "platform": "facebook", "text": "Xem trên tivi LG được không ad?", "expected": { "topic": "account_device", "sentiment": "neutral" } },
+  { "author": "Đức Long", "platform": "facebook", "text": "App xịn thật sự, xem 4K mượt mà, cảm ơn NovaPlay ❤", "expected": { "topic": "praise_general", "sentiment": "positive" } },
+  { "author": "Thu Trang", "platform": "facebook", "text": "Gói family với premium khác nhau sao vậy, nhà mình 4 người", "expected": { "topic": "plan_pricing", "sentiment": "neutral" } },
+  { "author": "Hoàng Nam", "platform": "facebook", "text": "Lừa đảo, trừ tiền không xin phép, tôi sẽ báo bộ công thương", "expected": { "topic": "billing_payment", "sentiment": "negative" } },
+  { "author": "Kiều Oanh", "platform": "facebook", "text": "@Lan Phương @Thảo Vy vào đây xem nè", "expected": { "topic": "praise_general", "sentiment": "neutral" } },
+  { "author": "Shop 247", "platform": "facebook", "text": "Kiếm tiền online tại nhà 500k/ngày, inbox mình để nhận link https://abc.xyz", "expected": { "topic": "praise_general", "sentiment": "neutral" } },
+  { "author": "Phương Thảo", "platform": "facebook", "text": "tải phim về xem offline được ko, gói basic", "expected": { "topic": "product_feature", "sentiment": "neutral" } },
+  { "author": "Việt Hoàng", "platform": "facebook", "text": "Có xuất hoá đơn VAT cho công ty không ạ?", "expected": { "topic": "billing_payment", "sentiment": "neutral" } },
+  { "author": "Lan Anh", "platform": "facebook", "text": "Dịch vụ tuyệt vời ghê, nhắn 3 ngày chưa ai trả lời 🙂", "expected": { "topic": "praise_general", "sentiment": "negative" } }
+]

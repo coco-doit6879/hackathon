@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Social Responder</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #fff; --ink: #16181d; --muted: #6b7280; --line: #e5e7eb;
+  --accent: #2563eb; --pos: #16a34a; --neg: #dc2626; --mix: #d97706; --neu: #64748b; --crit: #b91c1c;
+}
+:root { --c-neg: #ec4647; --c-mix: #f2a600; --c-neu: #9a9a9a; --c-pos: #257de0; --grid: #eceef1; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f1115; --panel: #171a21; --ink: #e8eaf0; --muted: #9aa3b2; --line: #2a2f3a; --accent: #6b9cff;
+          --c-neg: #d63d40; --c-mix: #d28e05; --c-neu: #7a7a7a; --c-pos: #338ced; --grid: #232833; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+header h1 { font-size: 16px; margin: 0 12px 0 0; }
+select, button, textarea, input { font: inherit; color: inherit; }
+select, input, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+button { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.danger { color: var(--neg); }
+button:disabled { opacity: .5; cursor: wait; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); white-space: nowrap; }
+.spacer { flex: 1; }
+main { display: grid; grid-template-columns: 380px 1fr; gap: 16px; padding: 16px 20px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; padding: 16px 20px 0; }
+.stat b { display: block; font-size: 22px; }
+.stat span { color: var(--muted); font-size: 12px; }
+.bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin-top: 6px; background: var(--line); }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+.tabs button.on { border-color: var(--accent); color: var(--accent); }
+.list { display: flex; flex-direction: column; gap: 6px; max-height: 62vh; overflow: auto; }
+.row { padding: 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.row.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.row .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.s-positive { color: var(--pos); } .s-negative { color: var(--neg); } .s-mixed { color: var(--mix); } .s-neutral { color: var(--neu); }
+.a-escalate, .u-critical { background: var(--crit); color: #fff; border-color: var(--crit); }
+.a-needs_approval { border-color: var(--mix); color: var(--mix); }
+.a-auto_post, .st-posted { border-color: var(--pos); color: var(--pos); }
+.a-ignore { color: var(--muted); }
+.pipeline { display: flex; gap: 4px; flex-wrap: wrap; margin: 8px 0 14px; }
+.step { flex: 1; min-width: 110px; padding: 8px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; }
+.step b { display: block; font-size: 13px; }
+h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px 16px; }
+.kv span { color: var(--muted); }
+.doc { border-left: 3px solid var(--accent); padding: 6px 10px; margin: 6px 0; background: var(--bg); border-radius: 0 8px 8px 0; font-size: 13px; }
+textarea { width: 100%; min-height: 110px; resize: vertical; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.warn { color: var(--mix); } .muted { color: var(--muted); }
+.empty { color: var(--muted); text-align: center; padding: 40px 10px; }
+.a-incident { background: #7c2d12; color: #fff; border-color: #7c2d12; }
+#incidents { padding: 16px 20px 0; display: flex; flex-direction: column; gap: 10px; }
+#incidents:empty { display: none; }
+.incident { border: 2px solid var(--crit); border-radius: 12px; padding: 12px 14px; background: var(--panel); display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; }
+.incident.acknowledged { border-color: var(--mix); }
+.incident.resolved { border-color: var(--line); opacity: .75; }
+.incident .title { font-weight: 600; font-size: 15px; }
+.incident .title .pulse { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--crit); margin-right: 6px; animation: pulse 1.2s infinite; }
+.incident.acknowledged .pulse { background: var(--mix); } .incident.resolved .pulse { background: var(--pos); animation: none; }
+@keyframes pulse { 50% { opacity: .25; } }
+.spark { display: flex; align-items: flex-end; gap: 2px; height: 40px; }
+.spark i { width: 9px; background: var(--crit); border-radius: 2px 2px 0 0; min-height: 2px; opacity: .85; }
+.incident textarea { min-height: 64px; grid-column: 1 / -1; }
+.incident .actions { grid-column: 1 / -1; margin-top: 0; }
+@media (max-width: 700px) { .incident { grid-template-columns: 1fr; } }
+.trend { margin: 16px 20px 0; }
+@media (max-width: 900px) { .trend { margin: 12px 16px 0; } }
+.trend-head { display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; }
+.trend-head b { font-size: 15px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 4px 10px; }
+.seg button.on { background: var(--accent); color: #fff; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--ink); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.insight { margin: 6px 0 2px; color: var(--muted); }
+.insight b { color: var(--ink); font-size: inherit; }
+.chart-wrap { position: relative; }
+.chart-wrap svg { display: block; width: 100%; overflow: visible; }
+.chart-wrap text { fill: var(--muted); font-size: 11px; }
+.chart-title { font-size: 12px; color: var(--muted); margin: 10px 0 2px; }
+.tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); min-width: 160px; z-index: 3; }
+.tip .r { display: flex; justify-content: space-between; gap: 14px; }
+.tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+.tbl th, .tbl td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+.tbl th:first-child, .tbl td:first-child, .tbl th:last-child, .tbl td:last-child { text-align: left; }
+details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🤖 AI Social Responder</h1>
+  <label>Track <select id="track"></select></label>
+  <span id="engine" class="badge"></span>
+  <span class="seg" id="pilot" title="Co-pilot: người duyệt mọi phản hồi · Auto-pilot: câu an toàn, độ tin cậy cao được tự đăng">
+    <button data-auto="false">Co-pilot</button><button data-auto="true">Auto-pilot</button>
+  </span>
+  <span class="spacer"></span>
+  <button id="runSamples">▶ Chạy dữ liệu mẫu</button>
+  <button id="spike" hidden>⚡ Giả lập sự cố</button>
+  <button id="reset" class="danger">Xoá hàng đợi</button>
+</header>
+
+<section id="incidents"></section>
+<section class="stats" id="stats"></section>
+
+<section class="card trend">
+  <div class="trend-head">
+    <b>Xu hướng cảm xúc theo giờ</b>
+    <span class="seg" id="range"><button data-h="6">6 giờ</button><button data-h="12">12 giờ</button><button data-h="24">24 giờ</button></span>
+    <span class="spacer"></span>
+    <span class="legend">
+      <span><i style="background:var(--c-pos)"></i>Tích cực</span>
+      <span><i style="background:var(--c-neu)"></i>Trung lập</span>
+      <span><i style="background:var(--c-mix)"></i>Lẫn lộn</span>
+      <span><i style="background:var(--c-neg)"></i>Tiêu cực</span>
+    </span>
+  </div>
+  <div class="insight" id="insight"></div>
+  <div class="chart-wrap" id="trendWrap">
+    <div class="chart-title">Số bình luận mỗi giờ</div>
+    <svg id="trendBars" role="img" aria-label="Số bình luận theo cảm xúc mỗi giờ"></svg>
+    <div class="chart-title">Chỉ số cảm xúc ròng = (tích cực − tiêu cực) / tổng, từ −1 đến +1</div>
+    <svg id="trendNet" role="img" aria-label="Chỉ số cảm xúc ròng mỗi giờ"></svg>
+    <div class="tip" id="tip" hidden></div>
+  </div>
+  <details><summary>Xem bảng số liệu</summary><div id="trendTable"></div></details>
+</section>
+
+<main>
+  <div>
+    <div class="card">
+      <b>Bình luận mới</b>
+      <div class="grid2" style="margin:8px 0">
+        <input id="author" placeholder="Tên người dùng">
+        <select id="platform"><option>facebook</option><option>tiktok</option><option>instagram</option><option>youtube</option></select>
+      </div>
+      <input id="context" placeholder="Ngữ cảnh bài đăng (tuỳ chọn)" style="width:100%;margin-bottom:8px">
+      <textarea id="text" placeholder="Dán bình luận vào đây…" style="min-height:70px"></textarea>
+      <div class="actions"><button class="primary" id="send">Xử lý</button></div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <div class="tabs" id="tabs"></div>
+      <div class="list" id="list"></div>
+    </div>
+  </div>
+  <div class="card" id="detail"><div class="empty">Chọn một bình luận để xem toàn bộ chuỗi xử lý</div></div>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const api = async (path, body) => {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error); return j;
+};
+const ACTION = { escalate: "Chuyển cấp", needs_approval: "Chờ duyệt", auto_post: "Tự động đăng", ignore: "Bỏ qua", incident: "Sự cố" };
+const INC_STATUS = { detected: "Phát hiện - chờ xác nhận", acknowledged: "Đã xác nhận - đang xử lý", resolved: "Đã khắc phục" };
+const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? "vừa xong" : m < 60 ? `${m} phút trước` : `${Math.round(m / 60)} giờ trước`; };
+const STATUS = { pending: "Chờ xử lý", posted: "Đã đăng", rejected: "Từ chối", ignored: "Đã ẩn", error: "Lỗi đăng" };
+const COLORS = { positive: "var(--pos)", negative: "var(--neg)", mixed: "var(--mix)", neutral: "var(--neu)" };
+let state, filter = "pending", selected;
+
+async function refresh() {
+  state = await api("/api/state");
+  $("#engine").textContent = state.engine.mode === "llm"
+    ? `${state.engine.provider === "ollama" ? "AI local" : "Claude"} · ${state.engine.model}`
+    : "Offline (mock) - chưa cấu hình LLM";
+  document.querySelectorAll("#pilot button").forEach((b) => b.classList.toggle("on", (b.dataset.auto === "true") === state.auto_post));
+  $("#spike").hidden = !state.incident_enabled;
+  renderIncidents(); renderStats(); renderList(); loadTrend(); if (selected) renderDetail(state.items.find((i) => i.id === selected));
+}
+
+function renderIncidents() {
+  // keep a message the moderator is editing
+  const editing = document.activeElement?.dataset?.incMsg;
+  const draft = editing && document.activeElement.value;
+  const list = state.incidents.filter((i) => i.status !== "resolved" || Date.now() - Date.parse(i.resolved_at) < 3600e3).reverse();
+  $("#incidents").innerHTML = list.map((inc) => {
+    const max = Math.max(1, ...inc.timeline);
+    const plat = Object.entries(inc.platforms).map(([p, n]) => `${p} ${n}`).join(" · ");
+    return `<div class="incident ${inc.status}">
+      <div>
+        <div class="title"><span class="pulse"></span>${esc(inc.id)} · ${esc(inc.label)}</div>
+        <div class="meta" style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0">
+          <span class="badge">${INC_STATUS[inc.status]}</span>
+          <span class="badge">${inc.item_ids.length} báo cáo</span>
+          <span class="badge">${inc.window_count} trong ${state.incident_window || 15}′ · nền ${inc.baseline}</span>
+          <span class="badge">${inc.pending} chờ trả lời</span>
+          <span class="muted">phát hiện ${ago(inc.detected_at)} · báo cáo đầu ${ago(inc.first_report_at)}</span>
+        </div>
+        <div>${esc(inc.summary)}</div>
+        <div class="muted">Dấu hiệu chung: ${esc(inc.signals.join(", ") || "-")} · Kênh: ${esc(plat)} · Phụ trách: ${esc(inc.assignee)}</div>
+      </div>
+      <div title="Số báo cáo mỗi 5 phút, 60 phút gần nhất"><div class="spark">${inc.timeline.map((n) => `<i style="height:${(n / max) * 100}%" title="${n}"></i>`).join("")}</div><div class="muted" style="font-size:11px;text-align:right">60′ gần nhất</div></div>
+      ${inc.status === "resolved" ? `<div class="muted" style="grid-column:1/-1">Đã đóng ${ago(inc.resolved_at)} · đã gửi cập nhật cho ${inc.notified || 0} người</div>` : `
+        <textarea data-inc-msg="${inc.id}" ${inc.status !== "detected" ? "readonly" : ""}>${esc(editing === inc.id ? draft : inc.public_message)}</textarea>
+        <div class="actions">
+          ${inc.status === "detected" ? `<button class="primary" data-inc="ack" data-id="${inc.id}">✓ Xác nhận sự cố & dùng thông báo này</button>` : ""}
+          ${inc.status === "acknowledged" ? `<button class="primary" data-inc="reply-all" data-id="${inc.id}" ${inc.pending ? "" : "disabled"}>📣 Trả lời ${inc.pending} bình luận</button>` : ""}
+          <button data-inc="view" data-id="${inc.id}">Xem bình luận</button>
+          ${inc.status === "acknowledged" ? `<button data-inc="resolve" data-id="${inc.id}">✔ Đã khắc phục & báo lại khách</button>` : ""}
+        </div>`}
+    </div>`;
+  }).join("");
+}
+
+function renderStats() {
+  const s = state.stats, total = s.total || 1;
+  const sent = ["positive", "neutral", "mixed", "negative"].map((k) => `<i title="${k}: ${s.by_sentiment[k] || 0}" style="width:${(s.by_sentiment[k] || 0) / total * 100}%;background:${COLORS[k]}"></i>`).join("");
+  const box = (v, l, extra = "") => `<div class="card stat"><b>${v}</b><span>${l}</span>${extra}</div>`;
+  $("#stats").innerHTML =
+    box(s.total, "bình luận") +
+    box(s.by_status.pending || 0, "chờ duyệt / chuyển cấp") +
+    box(s.by_action.escalate || 0, "khủng hoảng / chuyển cấp") +
+    box(Math.round(s.automation_rate * 100) + "%", "tự động hoá") +
+    box(s.avg_latency_ms + " ms", "độ trễ TB / bình luận") +
+    box("", "phân bố cảm xúc", `<div class="bar">${sent}</div>`) +
+    (s.accuracy ? box(`${Math.round(s.accuracy.topic * 100)}% / ${Math.round(s.accuracy.sentiment * 100)}%`, `độ chính xác chủ đề / cảm xúc (n=${s.accuracy.n})`) : "");
+}
+
+// ---------- Sentiment trend chart ----------
+const SENT = [ // stack order bottom -> top
+  { k: "negative", label: "Tiêu cực", c: "var(--c-neg)" },
+  { k: "mixed", label: "Lẫn lộn", c: "var(--c-mix)" },
+  { k: "neutral", label: "Trung lập", c: "var(--c-neu)" },
+  { k: "positive", label: "Tích cực", c: "var(--c-pos)" },
+];
+let trendHours = 12, trend;
+try { trendHours = Number(localStorage.getItem("trendHours")) || 12; } catch {}
+const hh = (iso) => new Date(iso).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", hour12: false });
+const niceMax = (v) => { if (v <= 4) return 4; const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 2.5, 5, 10].map((m) => m * p).find((m) => m >= v); };
+// rect with only the top corners rounded (data end), flat on the baseline
+const topRound = (x, y, w, h, r) => { r = Math.min(r, h, w / 2); return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; };
+
+async function loadTrend() {
+  trend = await api(`/api/trend?hours=${trendHours}&tz=${new Date().getTimezoneOffset()}`);
+  document.querySelectorAll("#range button").forEach((b) => b.classList.toggle("on", Number(b.dataset.h) === trendHours));
+  drawTrend();
+}
+
+function drawTrend() {
+  if (!trend) return;
+  const B = trend.buckets, n = B.length;
+  const W = $("#trendWrap").clientWidth, L = 30, R = 8, innerW = W - L - R, band = innerW / n;
+  const bw = Math.max(4, Math.min(28, band * 0.62)), cx = (i) => L + band * i + band / 2;
+  const labelEvery = Math.ceil(n / Math.max(2, Math.floor(innerW / 46)));
+  const xLabels = (y) => B.map((b, i) => (n - 1 - i) % labelEvery === 0 ? `<text x="${cx(i)}" y="${y}" text-anchor="middle">${hh(b.start)}</text>` : "").join("");
+
+  // Bars: stacked counts, 2px surface gap between segments, rounded data end only
+  const H1 = 150, T = 8, base = T + H1, max = niceMax(Math.max(1, ...B.map((b) => b.total)));
+  const y = (v) => base - (v / max) * H1;
+  const ticks = [0, max / 2, max];
+  let bars = ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="${t ? "var(--grid)" : "var(--line)"}"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${t}</text>`).join("");
+  B.forEach((b, i) => {
+    let acc = 0;
+    const segs = SENT.filter((s) => b.counts[s.k]);
+    segs.forEach((s, j) => {
+      const v = b.counts[s.k], y0 = y(acc), y1 = y(acc + v);
+      const h =Math.max(1, y0 - y1 - (j > 0 ? 2 : 0)); // 2px gap below every segment except the first
+      const yy = y0 - (j > 0 ? 2 : 0) - h;
+      bars += j === segs.length - 1
+        ? `<path d="${topRound(cx(i) - bw / 2, yy, bw, h, 4)}" fill="${s.c}"/>`
+        : `<rect x="${cx(i) - bw / 2}" y="${yy}" width="${bw}" height="${h}" fill="${s.c}"/>`;
+      acc += v;
+    });
+  });
+  $("#trendBars").setAttribute("viewBox", `0 0 ${W} ${base + 20}`);
+  $("#trendBars").setAttribute("height", base + 20);
+  $("#trendBars").innerHTML = bars + xLabels(base + 15) + `<rect id="hiBars" y="${T}" height="${H1}" fill="var(--ink)" opacity="0" />`;
+
+  // Net sentiment line: one series, -1..1, zero baseline, gaps where an hour has no comments
+  const H2 = 64, T2 = 8, ny = (v) => T2 + ((1 - v) / 2) * H2;
+  let net = [1, 0, -1].map((t) => `<line x1="${L}" x2="${W - R}" y1="${ny(t)}" y2="${ny(t)}" stroke="${t === 0 ? "var(--line)" : "var(--grid)"}"/><text x="${L - 6}" y="${ny(t) + 4}" text-anchor="end">${t > 0 ? "+1" : t}</text>`).join("");
+  let d = "", pen = false;
+  B.forEach((b, i) => { if (b.net === null) { pen = false; return; } d += `${pen ? "L" : "M"}${cx(i)},${ny(b.net)}`; pen = true; });
+  net += `<path d="${d}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linejoin="round"/>`;
+  net += B.map((b, i) => b.net === null ? "" :
+    `<circle cx="${cx(i)}" cy="${ny(b.net)}" r="4" fill="${b.net > 0 ? "var(--c-pos)" : b.net < 0 ? "var(--c-neg)" : "var(--c-neu)"}" stroke="var(--panel)" stroke-width="2"/>`).join("");
+  $("#trendNet").setAttribute("viewBox", `0 0 ${W} ${T2 + H2 + 8}`);
+  $("#trendNet").setAttribute("height", T2 + H2 + 8);
+  $("#trendNet").innerHTML = `<rect id="hiNet" y="${T2 - 4}" height="${H2 + 8}" fill="var(--ink)" opacity="0"/>` + net;
+
+  // Headline insight
+  const w = trend.worst, last = B.at(-1), prev = B.at(-2);
+  $("#insight").innerHTML = !trend.total ? "Chưa có bình luận trong khoảng thời gian này."
+    : [
+      `<b>${trend.total}</b> bình luận trong ${trendHours} giờ`,
+      w ? `giờ căng nhất <b>${hh(w.start)}</b>: ${Math.round(w.negative_share * 100)}% tiêu cực/lẫn lộn trên ${w.total} bình luận, chủ đề <b>${esc(w.top_topic)}</b>` : "không có giờ nào quá 50% tiêu cực",
+      last.total && prev?.total ? `giờ hiện tại ${last.total >= prev.total ? "tăng" : "giảm"} ${Math.abs(last.total - prev.total)} bình luận so với giờ trước` : "",
+    ].filter(Boolean).join(" · ");
+
+  // Table view (accessibility + exact numbers)
+  $("#trendTable").innerHTML = `<table class="tbl"><tr><th>Giờ</th>${SENT.map((s) => `<th>${s.label}</th>`).join("")}<th>Tổng</th><th>Ròng</th><th>Chủ đề nhiều nhất</th></tr>` +
+    B.filter((b) => b.total).map((b) => `<tr><td>${hh(b.start)}</td>${SENT.map((s) => `<td>${b.counts[s.k]}</td>`).join("")}<td>${b.total}</td><td>${b.net}</td><td>${esc(b.top_topic)}</td></tr>`).join("") + "</table>";
+  drawTrend.geom = { L, band, n, W };
+}
+
+function trendHover(e) {
+  const g = drawTrend.geom; if (!g || !trend) return;
+  const rect = $("#trendWrap").getBoundingClientRect(), x = e.clientX - rect.left;
+  const i = Math.floor((x - g.L) / g.band);
+  const tip = $("#tip");
+  if (i < 0 || i >= g.n) { tip.hidden = true; ["#hiBars", "#hiNet"].forEach((s) => $(s)?.setAttribute("opacity", 0)); return; }
+  const b = trend.buckets[i];
+  ["#hiBars", "#hiNet"].forEach((s) => { const r = $(s); r.setAttribute("x", g.L + g.band * i); r.setAttribute("width", g.band); r.setAttribute("opacity", 0.06); });
+  const end = new Date(Date.parse(b.start) + 3600e3).toISOString();
+  tip.innerHTML = `<b>${hh(b.start)}–${hh(end)}</b><div class="muted">${b.total} bình luận${b.total ? ` · ròng ${b.net > 0 ? "+" : ""}${b.net}` : ""}</div>` +
+    [...SENT].reverse().map((s) => `<div class="r"><span><i style="background:${s.c}"></i>${s.label}</span><b>${b.counts[s.k]}</b></div>`).join("") +
+    (b.top_topic ? `<div class="muted" style="margin-top:4px">Chủ đề nhiều nhất: ${esc(b.top_topic)}</div>` : "");
+  tip.hidden = false;
+  const tx = x + 14 + tip.offsetWidth > rect.width ? x - 14 - tip.offsetWidth : x + 14;
+  tip.style.left = `${Math.max(0, tx)}px`;
+  tip.style.top = `${Math.max(0, e.clientY - rect.top - 40)}px`;
+}
+$("#trendWrap").addEventListener("mousemove", trendHover);
+$("#trendWrap").addEventListener("mouseleave", () => { $("#tip").hidden = true; ["#hiBars", "#hiNet"].forEach((s) => $(s)?.setAttribute("opacity", 0)); });
+$("#range").addEventListener("click", (e) => {
+  const h = Number(e.target.dataset.h); if (!h) return;
+  trendHours = h; try { localStorage.setItem("trendHours", h); } catch {}
+  loadTrend();
+});
+let resizeT; addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(drawTrend, 120); });
+
+function renderList() {
+  const groups = { pending: "Chờ xử lý", escalate: "Chuyển cấp", ...(state.incident_enabled ? { incident: "Sự cố" } : {}), posted: "Đã đăng", ignored: "Bỏ qua", all: "Tất cả" };
+  const test = (k, i) => k === "all" ? true
+    : k === "escalate" ? i.decision.action === "escalate" && i.status === "pending"
+    : k === "incident" ? Boolean(i.incident_id)
+    : k.startsWith("inc:") ? i.incident_id === k.slice(4)
+    : i.status === k;
+  const match = (i) => test(filter, i);
+  $("#tabs").innerHTML = Object.entries(groups).map(([k, l]) =>
+    `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l} (${state.items.filter((i) => test(k, i)).length})</button>`).join("") +
+    (filter.startsWith("inc:") ? `<button data-f="${filter}" class="on">${esc(filter.slice(4))}</button>` : "");
+  const order = { critical: 0, high: 1, medium: 2, low: 3 };
+  const items = state.items.filter(match).sort((a, b) => order[a.analysis.urgency] - order[b.analysis.urgency]);
+  $("#list").innerHTML = items.length ? items.map((i) => `
+    <div class="row ${i.id === selected ? "sel" : ""}" data-id="${i.id}">
+      <div><b>${esc(i.input.author || "Ẩn danh")}</b> <span class="muted">· ${esc(i.input.platform)}</span></div>
+      <div>${esc(i.input.text.slice(0, 120))}</div>
+      <div class="meta">
+        <span class="badge a-${i.decision.action}">${ACTION[i.decision.action]}</span>
+        <span class="badge s-${i.analysis.sentiment}">${i.analysis.sentiment}</span>
+        <span class="badge">${esc(i.analysis.topic)}</span>
+        ${i.analysis.urgency !== "low" ? `<span class="badge u-${i.analysis.urgency}">${i.analysis.urgency}</span>` : ""}
+        ${i.incident_id && i.decision.action !== "incident" ? `<span class="badge a-incident">${esc(i.incident_id)}</span>` : ""}
+        ${i.status !== "pending" ? `<span class="badge st-${i.status}">${STATUS[i.status]}</span>` : ""}
+      </div>
+    </div>`).join("") : `<div class="empty">Trống</div>`;
+}
+
+function renderDetail(i) {
+  if (!i) return;
+  const a = i.analysis, d = i.draft, t = Object.fromEntries(i.trace.map((x) => [x.stage, x.ms]));
+  const topicLabel = state.track.topics.find((x) => x.id === a.topic)?.label || a.topic;
+  $("#detail").innerHTML = `
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <b style="font-size:15px">${esc(i.input.author || "Ẩn danh")}</b>
+      <span class="badge">${esc(i.input.platform)}</span>
+      <span class="badge a-${i.decision.action}">${ACTION[i.decision.action]}</span>
+      <span class="badge st-${i.status}">${STATUS[i.status]}</span>
+      <span class="muted">SLA ${i.sla_minutes} phút</span>
+    </div>
+    ${i.incident_id ? `<div style="margin-top:6px"><span class="badge a-incident">${esc(i.incident_id)}</span> Bình luận này thuộc một sự cố diện rộng. Trả lời bằng thông báo chung ở banner phía trên.</div>` : ""}
+    ${i.input.post_context ? `<div class="muted" style="margin-top:6px">Bài đăng: ${esc(i.input.post_context)}</div>` : ""}
+    <p style="font-size:15px;margin:10px 0">“${esc(i.input.text)}”</p>
+
+    <div class="pipeline">
+      <div class="step"><b>1 · Tiền xử lý</b>${i.pre.lang} · PII: ${i.pre.pii.join(", ") || "không"}${i.pre.flags.isSpam ? " · <span class='warn'>spam</span>" : ""}<br><span class="muted">${t.preprocess} ms</span></div>
+      <div class="step"><b>2 · Chủ đề</b>${esc(topicLabel)}<br><span class="muted">tin cậy ${Math.round(a.topic_confidence * 100)}% · ${t.classify} ms</span></div>
+      <div class="step"><b>3 · Cảm xúc</b><span class="s-${a.sentiment}">${a.sentiment} (${a.sentiment_score})</span> · ${a.emotion}${a.is_sarcastic ? " · mỉa mai" : ""}<br><span class="muted">${a.urgency}</span></div>
+      <div class="step"><b>4 · Tri thức</b>${i.docs.length} đoạn KB<br><span class="muted">${t.retrieve} ms</span></div>
+      <div class="step"><b>5 · Sinh phản hồi</b>tin cậy ${Math.round((d.confidence ?? 0) * 100)}%<br><span class="muted">${d.engine} · ${t.generate} ms</span></div>
+      <div class="step"><b>6 · Định tuyến</b>${ACTION[i.decision.action]}<br><span class="muted">${i.decision.assignee || ""}</span></div>
+    </div>
+
+    <h3>Phân tích</h3>
+    <div class="grid2">
+      <div class="kv"><span>Ý định:</span> ${a.intent}</div>
+      <div class="kv"><span>Cần trả lời:</span> ${a.needs_reply ? "có" : "không"}</div>
+      <div class="kv"><span>Chủ đề phụ:</span> ${a.secondary_topics.join(", ") || "-"}</div>
+      <div class="kv"><span>Thực thể:</span> ${esc(a.key_entities.join(", ") || "-")}</div>
+    </div>
+    <div class="kv" style="margin-top:4px"><span>Tóm tắt:</span> ${esc(a.summary)}</div>
+    ${a.llm_error || d.llm_error ? `<div class="warn">LLM lỗi, đã dùng fallback: ${esc(a.llm_error || d.llm_error)}</div>` : ""}
+
+    <h3>Lý do định tuyến</h3>
+    <ul style="margin:0;padding-left:18px">${i.decision.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
+
+    <h3>Tri thức truy xuất</h3>
+    ${i.docs.map((x) => `<div class="doc"><b>[${esc(x.id)}] ${esc(x.title)}</b> <span class="muted">score ${x.score}${d.kb_ids_used?.includes(x.id) ? " · đã dùng" : ""}</span><br>${esc(x.body)}</div>`).join("") || `<div class="muted">Không có</div>`}
+
+    <h3>Phản hồi ${i.status === "posted" ? "đã đăng" : "đề xuất"}</h3>
+    <textarea id="reply" ${i.status !== "pending" ? "readonly" : ""}>${esc(i.final_reply || d.reply)}</textarea>
+    ${d.move_to_private ? `<div class="muted">↪ Chuyển sang inbox${d.private_message ? `: “${esc(d.private_message)}”` : ""}</div>` : ""}
+    ${d.internal_note ? `<div class="muted">Ghi chú nội bộ: ${esc(d.internal_note)}</div>` : ""}
+    ${i.issues.length ? `<div class="warn">Guardrails: ${i.issues.map(esc).join(" · ")}</div>` : ""}
+    ${i.status === "pending" ? `
+      <div class="actions">
+        <button class="primary" data-act="approve">✓ Duyệt & đăng</button>
+        <button data-act="regenerate">↻ Viết lại</button>
+        <input id="feedback" placeholder="Góp ý để viết lại (vd: ngắn hơn, thêm xin lỗi)" style="flex:1;min-width:180px">
+        <button class="danger" data-act="reject">✕ Từ chối</button>
+      </div>` : ""}
+    ${i.publish ? `<div class="muted" style="margin-top:6px">Kênh đăng: ${esc(i.publish.channel || i.publish.error)}${i.edited ? " · đã chỉnh sửa trước khi đăng" : ""}</div>` : ""}
+  `;
+}
+
+document.addEventListener("click", async (e) => {
+  const row = e.target.closest(".row");
+  if (row) { selected = row.dataset.id; renderList(); renderDetail(state.items.find((i) => i.id === selected)); return; }
+  const incBtn = e.target.closest("[data-inc]");
+  if (incBtn) {
+    const { inc: act, id } = incBtn.dataset;
+    if (act === "view") { filter = `inc:${id}`; renderList(); return; }
+    if (act === "resolve" && !confirm("Đóng sự cố và gửi thông báo đã khắc phục cho các khách đã được trả lời?")) return;
+    incBtn.disabled = true;
+    const body = act === "ack" ? { public_message: document.querySelector(`[data-inc-msg="${id}"]`).value } : {};
+    try { await api(`/api/incidents/${id}/${act}`, body); } catch (err) { alert(err.message); }
+    await refresh(); return;
+  }
+  const tab = e.target.closest("[data-f]");
+  if (tab) { filter = tab.dataset.f; renderList(); return; }
+  const act = e.target.closest("[data-act]");
+  if (act) {
+    act.disabled = true;
+    const body = act.dataset.act === "approve" ? { reply: $("#reply").value } : act.dataset.act === "regenerate" ? { feedback: $("#feedback").value } : { reason: prompt("Lý do từ chối?") || "" };
+    try { await api(`/api/items/${selected}/${act.dataset.act}`, body); } catch (err) { alert(err.message); }
+    await refresh();
+  }
+});
+
+$("#send").onclick = async () => {
+  if (!$("#text").value.trim()) return;
+  $("#send").disabled = true;
+  try {
+    const it = await api("/api/process", { text: $("#text").value, author: $("#author").value, platform: $("#platform").value, post_context: $("#context").value });
+    selected = it.id; filter = "all"; $("#text").value = "";
+  } catch (err) { alert(err.message); }
+  $("#send").disabled = false; refresh();
+};
+$("#runSamples").onclick = async (e) => { e.target.disabled = true; e.target.textContent = "Đang xử lý…"; try { await api("/api/samples", {}); } catch (err) { alert(err.message); } e.target.disabled = false; e.target.textContent = "▶ Chạy dữ liệu mẫu"; filter = "all"; refresh(); };
+$("#pilot").addEventListener("click", async (e) => {
+  if (!e.target.dataset.auto) return;
+  await api("/api/mode", { auto_pilot: e.target.dataset.auto === "true" }); refresh();
+});
+$("#spike").onclick =async (e) => { e.target.disabled = true; e.target.textContent = "Đang bơm bình luận…"; try { await api("/api/simulate-spike", { n: 8 }); } catch (err) { alert(err.message); } e.target.disabled = false; e.target.textContent = "⚡ Giả lập sự cố"; filter = "incident"; refresh(); };
+$("#reset").onclick = async () => { if (confirm("Xoá toàn bộ hàng đợi của track này?")) { await api("/api/reset", {}); selected = null; $("#detail").innerHTML = '<div class="empty">Chọn một bình luận</div>'; refresh(); } };
+$("#track").onchange = async (e) => { await api("/api/track", { id: e.target.value }); selected = null; refresh(); };
+
+(async () => {
+  const t = await api("/api/tracks");
+  $("#track").innerHTML = t.tracks.map((x) => `<option value="${x.id}" ${x.id === t.current ? "selected" : ""}>${x.name}</option>`).join("");
+  refresh();
+})();
+</script>
+</body>
+</html>

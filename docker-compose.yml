@@ -1,0 +1,60 @@
+# AI Social Responder + local LLM (Ollama, NVIDIA GPU).
+#   docker compose up -d --build          -> http://localhost:3000
+#   TRACK=2 docker compose up -d          -> switch track at start (or switch in the dashboard)
+# No NVIDIA GPU? run with the CPU override:  docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d
+# Use Claude instead of the local model: set LLM_PROVIDER=anthropic and ANTHROPIC_API_KEY in .env
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    ports: ["11434:11434"]           # also reachable from `npm start` on the host
+    volumes: [ollama:/root/.ollama]  # models survive restarts
+    environment:
+      OLLAMA_NUM_PARALLEL: "2"
+      OLLAMA_KEEP_ALIVE: "30m"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  # One-shot: download the model (first run only, ~4.7 GB for qwen2.5:7b)
+  model-pull:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama: { condition: service_healthy }
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["sh", "-c", "ollama pull ${LLM_MODEL:-qwen2.5:7b}"]
+    restart: "no"
+
+  app:
+    build: .
+    restart: unless-stopped
+    ports: ["${PORT:-3000}:3000"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
+      OLLAMA_URL: http://ollama:11434
+      TRACK: ${TRACK:-3}
+      PORT: "3000"
+    volumes:
+      - appdata:/app/data
+      - ./tracks:/app/tracks         # edit KB / track.json on the host, restart app to reload
+    depends_on:
+      model-pull: { condition: service_completed_successfully }
+
+volumes:
+  ollama:
+  appdata:

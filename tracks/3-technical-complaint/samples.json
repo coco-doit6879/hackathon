@@ -1,0 +1,14 @@
+[
+  { "author": "Quốc Bảo", "platform": "facebook", "text": "Xem phim cứ quay vòng load hoài, mạng nhà mình vẫn mạnh mà", "expected": { "topic": "playback_error", "sentiment": "negative" } },
+  { "author": "Thùy Dung", "platform": "facebook", "text": "Báo lỗi E-205 là sao ad", "expected": { "topic": "playback_error", "sentiment": "neutral" } },
+  { "author": "Minh Khoa", "platform": "facebook", "text": "Update bản mới xong app trên android tv văng liên tục, bực mình", "expected": { "topic": "app_crash", "sentiment": "negative" } },
+  { "author": "Lệ Quyên", "platform": "facebook", "text": "Tài khoản mình bị hack, đổi luôn email rồi, giờ không vào được", "expected": { "topic": "login_account", "sentiment": "negative" } },
+  { "author": "Tấn Phát", "platform": "facebook", "text": "NovaPlay sập rồi hả, cả nhà không ai vào được", "expected": { "topic": "outage", "sentiment": "negative" } },
+  { "author": "Thanh Tâm", "platform": "facebook", "text": "Nhắn tin 3 ngày không ai trả lời, chăm sóc khách hàng kiểu gì vậy", "expected": { "topic": "service_complaint", "sentiment": "negative" } },
+  { "author": "Hải Đăng", "platform": "facebook", "text": "Mất kết nối cả tối qua, đòi hoàn tiền tháng này", "expected": { "topic": "refund_compensation", "sentiment": "negative" } },
+  { "author": "Kim Ngân", "platform": "facebook", "text": "Lỗi hoài không sửa, tôi sẽ gửi báo chí và luật sư", "expected": { "topic": "service_complaint", "sentiment": "negative" } },
+  { "author": "Phú Quý", "platform": "tiktok", "text": "app tự thoát trên iphone ai bị giống ko", "expected": { "topic": "app_crash", "sentiment": "negative" } },
+  { "author": "Ngọc Hân", "platform": "facebook", "text": "Hôm qua lỗi nhưng hôm nay ok rồi, cảm ơn team hỗ trợ nhanh 👍", "expected": { "topic": "playback_error", "sentiment": "positive" } },
+  { "author": "Đình Trọng", "platform": "facebook", "text": "Dịch vụ tuyệt vời ghê, trả tiền đầy đủ mà xem 10 phút giật 5 lần", "expected": { "topic": "playback_error", "sentiment": "negative" } },
+  { "author": "Tú Uyên", "platform": "facebook", "text": "Đăng nhập báo E-102 hoài", "expected": { "topic": "login_account", "sentiment": "negative" } }
+]
