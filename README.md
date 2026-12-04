@@ -30,8 +30,8 @@ Lần đầu, lệnh này tải model `qwen2.5:7b` (~4.7 GB), các lần sau dù
 | Dùng Claude thay model local | trong `.env`: `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY=...`, `LLM_MODEL=claude-opus-5-5` |
 | Tắt | `docker compose down` (model vẫn giữ trong volume) |
 
-**Số đo thật trên RTX 4060 Laptop (8 GB), `qwen2.5:7b`, bộ mẫu track 3:**
-- Chủ đề đúng 83–92%, cảm xúc đúng 83%. Model local cho kết quả hơi khác giữa các lần chạy.
+**Số đo thật trên RTX 4060 Laptop (8 GB), `qwen2.5:7b`, có few-shot (chủ đề / cảm xúc): track 1: 86% / 93%, track 2: 75% / 83%, track 3: 83% / 92%.**
+- Bộ mẫu chỉ 12–14 câu nên số này dao động vài điểm giữa các lần chạy.
 - Lần gọi đầu mất khoảng 1,5 phút để nạp model lên GPU (~5,3 GB VRAM). Sau đó mỗi bình luận khoảng 10 giây.
 - **Trước khi demo, nhớ gửi thử 1 bình luận** để model nạp sẵn. Model ở lại GPU 30 phút.
 - Prompt phân loại kèm **ví dụ mẫu có nhãn** (few-shot): tối đa 2 câu mỗi chủ đề, lấy từ `examples.json` của track (nếu có), không thì từ `samples.json`. Câu đang được chấm luôn bị loại khỏi ví dụ. Ngày thi, thêm vài câu thật của BTC có nhãn vào `tracks/<track>/examples.json` là model local khá lên rõ. Tắt bằng `FEW_SHOT=0`.
