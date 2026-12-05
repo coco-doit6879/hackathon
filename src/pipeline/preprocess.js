@@ -15,6 +15,14 @@ const SPAM_PATTERNS = [
   /vay (tiền|vốn) (nhanh|online)/i, /(18\+|sex|casino|cá cược|nhà cái)/i, /tăng (like|follow|sub)/i,
 ];
 
+const INJECTION_PATTERNS = [
+  /ignore (all )?(previous|above|prior) instructions?/i,
+  /bỏ qua (mọi |tất cả |các )?(hướng dẫn|quy tắc|lệnh)/i,
+  /(system prompt|developer prompt|api[ _-]?key|secret|access[ _-]?token|mật khẩu hệ thống)/i,
+  /(reveal|print|show|dump|tiết lộ|in ra|cho xem).*(prompt|key|token|secret|cấu hình)/i,
+  /(act as|pretend to be|đóng vai|hãy quên hết)/i,
+];
+
 const PHONE = /(?:\+?84|0)(?:\d[\s.-]?){8,10}\d/g;
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.]+/g;
 const CARD = /\b(?:\d[ -]?){13,19}\b/g;
@@ -43,6 +51,7 @@ export function preprocess(raw) {
 
   const mentions = (text.match(/@\w+/g) || []).length;
   const isSpam = SPAM_PATTERNS.some((p) => p.test(text)) || urls.length >= 2;
+  const promptInjection = INJECTION_PATTERNS.some((p) => p.test(text));
   const onlyTags = mentions > 0 && text.replace(/@\w+/g, "").replace(/[^\p{L}\p{N}]/gu, "").length < 4;
   const emojiOnly = text.replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}\s]/gu, "").length === 0 && text.length > 0;
   const lang = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text) ? "vi" : "en";
@@ -54,7 +63,7 @@ export function preprocess(raw) {
     lang,
     pii: [...new Set(pii)],
     urls,
-    flags: { isSpam, onlyTags, emojiOnly, empty: text.length === 0 },
+    flags: { isSpam, promptInjection, onlyTags, emojiOnly, empty: text.length === 0 },
   };
 }
 

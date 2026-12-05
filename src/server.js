@@ -34,8 +34,8 @@ async function startUpload(name, buf) {
   if (!items.length) throw Object.assign(new Error("Không tìm thấy dòng nào có nội dung bình luận"), { code: 400 });
   const max = Number(process.env.UPLOAD_MAX || 500);
   const list = items.slice(0, max);
-  // Rows without a timestamp are spread 17 min apart, newest last, so they don't look like a burst
-  list.forEach((it, k) => { it.created_at ||= new Date(Date.now() - (list.length - k) * 17 * 60_000).toISOString(); });
+  // Rows without a timestamp are marked timestamp_missing and spread 17 min apart so they don't trigger real incidents
+  list.forEach((it, k) => { if (!it.created_at) { it.timestamp_missing = true; it.created_at = new Date(Date.now() - (list.length - k) * 17 * 60_000).toISOString(); } });
   upload = { name, track: track.id, total: list.length, done: 0, failed: 0, skipped, truncated: items.length - list.length, mapping, running: true, started_at: new Date().toISOString() };
   const job = upload;
   store.audit({ type: "upload", name, rows: list.length });
@@ -195,7 +195,17 @@ const routes = {
     it.publish = await publish(it, it.final_reply).catch((e) => ({ error: e.message }));
     it.status = it.publish.error ? "error" : "posted";
     it.reviewed_by = body.reviewer || "moderator";
-    store.audit({ type: "approve", id, edited: it.edited });
+    if (body.save_to_kb && it.final_reply.trim()) {
+      const kbPath = path.join(ROOT, "tracks", track.id, "kb", "learned.md");
+      fs.mkdirSync(path.dirname(kbPath), { recursive: true });
+      const title = it.pre.masked.slice(0, 80).replace(/[\r\n#]+/g, " ").trim();
+      const entry = `\n## ${title}\ntags: ${it.analysis.topic}\n${it.final_reply.trim()}\n`;
+      if (!fs.existsSync(kbPath)) fs.writeFileSync(kbPath, `# Tri thức học từ người duyệt (WisdomLoop)\n${entry}`, "utf8");
+      else fs.appendFileSync(kbPath, entry, "utf8");
+      track = loadTrack(track.id);
+      it.saved_to_kb = true;
+    }
+    store.audit({ type: "approve", id, edited: it.edited, saved_to_kb: Boolean(it.saved_to_kb) });
     return store.upsert(it);
   },
   "POST /api/items/:id/reject": ({ id, body }) => {

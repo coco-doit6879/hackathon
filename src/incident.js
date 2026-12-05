@@ -26,8 +26,21 @@ export const incidentStore = {
 
 const ts = (item) => Date.parse(item.input.created_at);
 export const groupOf = (item, cfg) => cfg.groups.find((g) => g.topics.includes(item.analysis.topic));
-// Positive comments ("ok rồi, cảm ơn") and spam don't count towards a spike
-const counts = (item) => item.analysis.sentiment !== "positive" && item.decision.action !== "ignore";
+// Positive comments ("ok rồi, cảm ơn"), spam, and rows with missing timestamps don't count towards a spike
+const counts = (item) => item.analysis.sentiment !== "positive" && item.decision.action !== "ignore" && !item.input.timestamp_missing;
+
+// Deduplicate by comment_id (when present) and count distinct authors so 1 spammer cannot trigger a mass incident
+function dedupAndAuthors(list) {
+  const seenIds = new Set();
+  const deduped = [];
+  for (const it of list) {
+    const cid = it.input.comment_id;
+    if (cid) { if (seenIds.has(cid)) continue; seenIds.add(cid); }
+    deduped.push(it);
+  }
+  const authors = new Set(deduped.map((it, idx) => (it.input.author || "").trim().toLowerCase() || `anon#${it.id || idx}`));
+  return { deduped, unique_authors: authors.size };
+}
 
 /** Pure: which groups are spiking at time `now`? `open` = incidents already open (not re-created). */
 export function findSpikes(items, track, now, open = [], resolved = []) {
@@ -39,17 +52,19 @@ export function findSpikes(items, track, now, open = [], resolved = []) {
     if (open.some((i) => i.group === g.id)) continue;
     const since = Math.max(0, ...resolved.filter((i) => i.group === g.id).map((i) => Date.parse(i.resolved_at)));
     const rel = items.filter((i) => counts(i) && groupOf(i, cfg)?.id === g.id && ts(i) > since && ts(i) <= now);
-    const inWin = rel.filter((i) => now - ts(i) < W);
+    const { deduped: inWin, unique_authors } = dedupAndAuthors(rel.filter((i) => now - ts(i) < W));
     const prev = Array.from({ length: cfg.baseline_windows }, (_, k) =>
       rel.filter((i) => now - ts(i) >= (k + 1) * W && now - ts(i) < (k + 2) * W).length);
     const baseline = prev.reduce((a, b) => a + b, 0) / prev.length;
     const needed = Math.max(cfg.threshold, Math.ceil(cfg.spike_ratio * baseline));
-    if (inWin.length >= needed) {
+    const minAuthors = Math.min(cfg.threshold, 3);
+    if (inWin.length >= needed && unique_authors >= minAuthors) {
       out.push({
         group: g.id,
         label: g.label,
         topics: g.topics,
         window_count: inWin.length,
+        unique_authors,
         baseline: Number(baseline.toFixed(2)),
         first_report_at: new Date(Math.min(...inWin.map(ts))).toISOString(),
         detected_at: new Date(now).toISOString(),

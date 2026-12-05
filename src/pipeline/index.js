@@ -32,7 +32,7 @@ export async function runPipeline(item, track, ctx = {}) {
   return {
     id: item.id || crypto.randomUUID(),
     track: track.id,
-    input: { text: item.text, author: item.author || "", platform: item.platform || "facebook", post_context: item.post_context || "", created_at: item.created_at || new Date().toISOString(), expected: item.expected },
+    input: { text: item.text, author: item.author || "", platform: item.platform || "facebook", post_context: item.post_context || "", created_at: item.created_at || new Date().toISOString(), timestamp_missing: Boolean(item.timestamp_missing), expected: item.expected },
     pre,
     analysis,
     docs: docs.map(({ id, title, body, score }) => ({ id, title, body, score })),

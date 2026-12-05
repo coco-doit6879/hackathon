@@ -111,6 +111,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
   </span>
   <span class="spacer"></span>
   <button id="runSamples">▶ Chạy dữ liệu mẫu</button>
+  <button id="liveStream">📡 Bật Live Stream</button>
   <button id="spike" hidden>⚡ Giả lập sự cố</button>
   <button id="reset" class="danger">Xoá hàng đợi</button>
 </header>
@@ -229,8 +230,8 @@ function renderIncidents() {
       <div>
         <div class="title"><span class="pulse"></span>${esc(inc.id)} · ${esc(inc.label)}</div>
         <div class="meta" style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0">
-          <span class="badge">${INC_STATUS[inc.status]}</span>
-          <span class="badge">${inc.item_ids.length} báo cáo</span>
+          <span class="badge">${inc.status === "detected" ? "Ứng viên sự cố (chưa xác nhận nguyên nhân gốc)" : inc.status === "acknowledged" ? "Sự cố đã xác nhận" : INC_STATUS[inc.status]}</span>
+          <span class="badge">${inc.item_ids.length} báo cáo · ${inc.unique_authors || inc.item_ids.length} người dùng</span>
           <span class="badge">${inc.window_count} trong ${state.incident_window || 15}′ · nền ${inc.baseline}</span>
           <span class="badge">${inc.pending} chờ trả lời</span>
           <span class="muted">phát hiện ${ago(inc.detected_at)} · báo cáo đầu ${ago(inc.first_report_at)}</span>
@@ -445,11 +446,12 @@ function renderDetail(i) {
     ${i.status === "pending" ? `
       <div class="actions">
         <button class="primary" data-act="approve">✓ Duyệt & đăng</button>
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer" title="Lưu câu trả lời này vào kb/learned.md để AI tự học cho lần sau"><input type="checkbox" id="saveKb"> Lưu vào KB</label>
         <button data-act="regenerate">↻ Viết lại</button>
         <input id="feedback" placeholder="Góp ý để viết lại (vd: ngắn hơn, thêm xin lỗi)" style="flex:1;min-width:180px">
         <button class="danger" data-act="reject">✕ Từ chối</button>
       </div>` : ""}
-    ${i.publish ? `<div class="muted" style="margin-top:6px">Kênh đăng: ${esc(i.publish.channel || i.publish.error)}${i.edited ? " · đã chỉnh sửa trước khi đăng" : ""}</div>` : ""}
+    ${i.publish ? `<div class="muted" style="margin-top:6px">Kênh đăng: ${esc(i.publish.channel || i.publish.error)}${i.edited ? " · đã chỉnh sửa trước khi đăng" : ""}${i.saved_to_kb ? " · đã lưu vào KB" : ""}</div>` : ""}
   `;
 }
 
@@ -471,7 +473,7 @@ document.addEventListener("click", async (e) => {
   const act = e.target.closest("[data-act]");
   if (act) {
     act.disabled = true;
-    const body = act.dataset.act === "approve" ? { reply: $("#reply").value } : act.dataset.act === "regenerate" ? { feedback: $("#feedback").value } : { reason: prompt("Lý do từ chối?") || "" };
+    const body = act.dataset.act === "approve" ? { reply: $("#reply").value, save_to_kb: Boolean($("#saveKb")?.checked) } : act.dataset.act === "regenerate" ? { feedback: $("#feedback").value } : { reason: prompt("Lý do từ chối?") || "" };
     try { await api(`/api/items/${selected}/${act.dataset.act}`, body); } catch (err) { alert(err.message); }
     await refresh();
   }
@@ -487,6 +489,41 @@ $("#send").onclick = async () => {
   $("#send").disabled = false; refresh();
 };
 $("#runSamples").onclick = async (e) => { e.target.disabled = true; e.target.textContent = "Đang xử lý…"; try { await api("/api/samples", {}); } catch (err) { alert(err.message); } e.target.disabled = false; e.target.textContent = "▶ Chạy dữ liệu mẫu"; filter = "all"; refresh(); };
+let liveTimer = null;
+const LIVE_FEED = [
+  { author: "Minh Tuấn", platform: "facebook", text: "Ad ơi cho hỏi mã lỗi E-205 là bị gì vậy, mình đang xem trên TV" },
+  { author: "Mỹ Duyên", platform: "facebook", text: "Cảm ơn ad đã hướng dẫn xóa cache, mình mở lại app trên TV xem ngon lành rồi" },
+  { author: "Gia Bảo", platform: "facebook", text: "Dịch vụ tuyệt vời ghê, đóng tiền gói VIP đầy đủ mà xem 10 phút đứng hình 5 lần" },
+  { author: "Đức Anh", platform: "facebook", text: "Tài khoản mình nghi bị hack, bị đổi mật khẩu với email rồi giờ không vào được, hỗ trợ gấp!" },
+  { author: "Kim Ngân", platform: "facebook", text: "Lỗi cả tuần không sửa, gọi tổng đài thì cúp máy ngang, tôi sẽ gửi báo chí và làm việc với luật sư" },
+  { author: "Anh Khoa", platform: "facebook", text: "Ủa mọi người ơi có ai vào xem trận bóng tối nay được không, màn hình đen thui" },
+  { author: "Tấn Phát", platform: "facebook", text: "Sập rồi hả ad ơi, cả nhà không ai truy cập được hết trơn" },
+  { author: "Minh Khôi", platform: "tiktok", text: "ko xem đc phim luôn, quay vòng mãi từ nãy giờ" },
+  { author: "Thanh Tùng", platform: "facebook", text: "App báo lỗi không phát được video, ai bị giống mình không?" },
+  { author: "Hồng Nhung", platform: "facebook", text: "Đang xem trực tiếp thì đứng hình, thoát ra vào lại cũng báo không kết nối được server" },
+];
+let liveIdx = 0;
+$("#liveStream").onclick = (e) => {
+  if (liveTimer) {
+    clearTimeout(liveTimer); liveTimer = null;
+    e.target.textContent = "📡 Bật Live Stream";
+    e.target.classList.remove("primary");
+    return;
+  }
+  e.target.textContent = "⏹ Dừng Live Stream";
+  e.target.classList.add("primary");
+  const pushNext = async () => {
+    const item = LIVE_FEED[liveIdx % LIVE_FEED.length];
+    liveIdx++;
+    try {
+      const it = await api("/api/process", item);
+      selected = it.id; filter = "all";
+      await refresh();
+    } catch {}
+    if (liveTimer !== null) liveTimer = setTimeout(pushNext, 1200);
+  };
+  liveTimer = setTimeout(pushNext, 0);
+};
 $("#pilot").addEventListener("click", async (e) => {
   if (!e.target.dataset.auto) return;
   await api("/api/mode", { auto_pilot: e.target.dataset.auto === "true" }); refresh();

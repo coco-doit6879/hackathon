@@ -27,6 +27,7 @@ export function route(pre, analysis, draft, issues, track) {
   const t = fold(pre.normalized);
 
   if (pre.flags.isSpam || analysis.intent === "spam") return { action: "ignore", reasons: ["Spam - ẩn bình luận"] };
+  if (pre.flags.promptInjection) return { action: "escalate", reasons: ["Phát hiện dấu hiệu Prompt Injection — chặn tự động trả lời"], assignee: cfg.assignee || "CSKH cấp 2" };
   if (!analysis.needs_reply) return { action: "ignore", reasons: ["Không cần phản hồi (tag bạn / emoji)"] };
 
   const hitKw = (cfg.keywords || []).filter((k) => has(t, k));
