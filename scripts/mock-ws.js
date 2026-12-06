@@ -1,5 +1,5 @@
 // Local stand-in for the organisers' WebSocket (same message shapes), replaying Social_Messages.
-//   node scripts/mock-ws.js [--port 8090] [--rate 2] [--delay 3] [--data datasets/synthetic] [--drop 0.01] [--limit N]
+//   node scripts/mock-ws.js [--port 8090] [--rate 2] [--delay 3] [--data datasets/official] [--drop 0.01] [--limit N]
 // Connect to ws://localhost:8090/api/v1/ws/tracks/local-test
 // - sends connection_established on connect, then waits --delay seconds ("organiser starts the track")
 // - one shared stream for all clients (stream_mode shared_track), events in created_at order
@@ -14,7 +14,7 @@ import fs from "node:fs";
 
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const PORT = Number(arg("port", 8090)), RATE = Number(arg("rate", 2)), DELAY = Number(arg("delay", 3)), DROP = Number(arg("drop", 0.01));
-const DATA = arg("data", "datasets/synthetic");
+const DATA = arg("data", "datasets/official");
 const file = fs.readdirSync(DATA).find((f) => /social_messages\.(csv|xlsx|json)$/i.test(f));
 let rows = await readTable(path.join(DATA, file));
 rows.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));

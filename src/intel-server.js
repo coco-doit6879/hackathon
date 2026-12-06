@@ -1,0 +1,210 @@
+// Bảng 1 · Social Intelligence server: live stream + analysis queue + dashboard + API.
+//   node src/intel-server.js            (npm start)
+// Every message gets an instant fast-tier result (ms), then is re-analysed by the LLM in priority order
+// (urgent first), so the moderator's queue is useful immediately even when the LLM is slower than the stream.
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { ROOT, loadTrack } from "./config.js";
+import { loadDataset, toItem, readTable } from "./dataset.js";
+import { trainModels } from "./textmodel.js";
+import { analyze, SpamTracker } from "./analyze.js";
+import { StreamClient, OFFICIAL_URL } from "./stream.js";
+import { sentimentTrend } from "./trend.js";
+import { llmEnabled, model, provider, llmStatus } from "./llm.js";
+
+const PORT = Number(process.env.PORT || 3000);
+const track = loadTrack(process.env.TRACK && !/^[123]$/.test(process.env.TRACK) ? process.env.TRACK : "social");
+const DATA = process.env.DATA_DIR || track.dataset;
+const CONC = Number(process.env.LLM_CONCURRENCY || 2);
+const STORE = path.join(ROOT, "data", "intel");
+fs.mkdirSync(STORE, { recursive: true });
+const RESULTS = path.join(STORE, "results.jsonl");
+
+// ---------- data + models ----------
+let ds = { items: [], posts: new Map(), profiles: new Map(), labels: new Map(), files: {} };
+let models = null;
+const spam = new SpamTracker();
+async function loadData() {
+  try { ds = await loadDataset(DATA); } catch (e) { console.warn(`dataset: ${e.message}`); }
+  const labeled = [...new Map(ds.items.filter((i) => i.expected?.topic).map((i) => [i.message_id, i])).values()];
+  models = labeled.length ? trainModels(labeled) : null;
+  console.log(`dataset ${DATA}: ${ds.items.length} messages · ${labeled.length} labeled → fast tier ${models ? "trained" : "OFF"}`);
+}
+
+// ---------- results store ----------
+const results = new Map(); // message_id -> { result, item, source, stage, received_at }
+if (fs.existsSync(RESULTS)) for (const l of fs.readFileSync(RESULTS, "utf8").split("\n")) { if (!l) continue; try { const r = JSON.parse(l); results.set(r.result.message_id, r); } catch {} }
+const save = (rec) => { results.set(rec.result.message_id, rec); fs.appendFileSync(RESULTS, JSON.stringify(rec) + "\n"); };
+
+// ---------- queue: fast result now, LLM refinement by priority ----------
+const RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
+const queue = []; let running = 0;
+const stats = { received: 0, fast: 0, llm: 0, llm_errors: 0, started_at: new Date().toISOString() };
+
+async function ingest(item, source, meta = {}) {
+  if (!item?.message_id || !item.text) return null;
+  const prev = results.get(item.message_id);
+  if (prev) return prev; // idempotent on message_id
+  stats.received++;
+  spam.check(item);
+  const fast = await analyze(item, track, { models, spam, useLLM: false });
+  stats.fast++;
+  const rec = { result: fast, item, source, stage: llmEnabled() ? "queued" : "final", received_at: new Date().toISOString(), meta };
+  save(rec);
+  if (llmEnabled()) { queue.push(rec); queue.sort((a, b) => RANK[a.result.priority] - RANK[b.result.priority] || String(a.item.created_at).localeCompare(String(b.item.created_at))); pump(); }
+  return rec;
+}
+
+function pump() {
+  while (running < CONC && queue.length) {
+    const rec = queue.shift(); running++;
+    analyze(rec.item, track, { models, spam }).then((r) => {
+      if (r.engine === "llm+fast") stats.llm++; else stats.llm_errors++;
+      save({ ...rec, result: r, stage: "final", analysed_at: new Date().toISOString() });
+    }).catch((e) => { stats.llm_errors++; console.error(e.message); }).finally(() => { running--; pump(); });
+  }
+}
+
+// ---------- live stream ----------
+const stream = new StreamClient({
+  dir: path.join(ROOT, "data", "stream"),
+  onMessage: (payload, meta) => ingest(toItem(payload, ds), "stream", meta).catch((e) => console.error(e.message)),
+  log: (m) => console.log(m),
+});
+
+// ---------- views ----------
+const view = (rec) => {
+  const r = rec.result, it = rec.item;
+  return {
+    message_id: r.message_id, platform: it.platform, created_at: it.created_at, author: it.author, likes: it.like_count, post_id: it.post_id, film_id: it.film_id,
+    message_type: it.message_type, conversation_history: it.conversation_history,
+    original: r.original, normalized: r.normalized, normalization_changes: r.normalization_changes,
+    topic: r.topic, topic_label: r.topic_label, sentiment: r.sentiment, priority: r.priority, confidence: r.confidence,
+    is_spam: r.is_spam, is_off_topic: r.is_off_topic, is_ambiguous: r.is_ambiguous, ambiguity_reasons: r.ambiguity_reasons,
+    priority_reasons: r.priority_reasons, spam_reasons: r.spam_reasons, duplicate: r.duplicate, engine: r.engine, stage: rec.stage, source: rec.source,
+    expected: it.expected,
+  };
+};
+const all = () => [...results.values()];
+function summary() {
+  const list = all().map((x) => x.result);
+  const count = (f) => list.reduce((m, r) => ((m[f(r)] = (m[f(r)] || 0) + 1), m), {});
+  const matrix = {};
+  for (const r of list) { if (r.is_spam) continue; (matrix[r.topic] ||= { positive: 0, neutral: 0, negative: 0, mixed: 0 })[r.sentiment]++; }
+  const labeled = all().filter((x) => x.item.expected?.topic && x.stage === "final");
+  const acc = (k) => labeled.length ? labeled.filter((x) => x.result[k] === x.item.expected[k]).length / labeled.length : null;
+  return {
+    total: list.length, spam: list.filter((r) => r.is_spam).length, off_topic: list.filter((r) => r.is_off_topic).length, ambiguous: list.filter((r) => r.is_ambiguous).length,
+    by_priority: count((r) => r.priority), by_sentiment: count((r) => r.sentiment), by_topic: count((r) => r.topic), matrix,
+    avg_confidence: list.length ? Number((list.reduce((s, r) => s + r.confidence, 0) / list.length).toFixed(2)) : null,
+    live_accuracy: labeled.length ? { n: labeled.length, topic: acc("topic"), sentiment: acc("sentiment"), priority: acc("priority") } : null,
+  };
+}
+function latestEval() {
+  const files = ["out/eval-llm/eval.json", "out/eval.json"].map((f) => path.join(ROOT, f)).filter((f) => fs.existsSync(f));
+  if (!files.length) return null;
+  const r = JSON.parse(fs.readFileSync(files.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0], "utf8"));
+  return { engine: r.engine, tune: r.tune, holdout: r.holdout, created_at: r.created_at, variants: Object.fromEntries(Object.entries(r.variants).map(([k, v]) => [k, { topic: v.topic.accuracy, topic_f1: v.topic.macro_f1, sentiment: v.sentiment.accuracy, priority: v.priority.accuracy, spam: v.spam.accuracy, ms: v.avg_latency_ms }])) };
+}
+const CSV_FIELDS = ["message_id", "platform", "created_at", "original", "normalized", "is_spam", "is_off_topic", "topic", "topic_label", "sentiment", "priority", "confidence", "is_ambiguous", "ambiguity_reasons", "priority_reasons", "spam_reasons", "engine", "stage"];
+const cell = (v) => { const s = Array.isArray(v) ? v.join(" | ") : v === undefined || v === null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+
+// ---------- routes ----------
+let batchJob = null;
+const routes = {
+  "GET /api/health": async () => ({ ok: true, track: track.id, llm: await llmStatus(), stream: stream.status.state }),
+  "GET /api/state": () => ({
+    track: { id: track.id, name: track.name, topics: track.topics.map(({ id, label }) => ({ id, label })), dataset: DATA, messages: ds.items.length, labeled: models?.size || 0 },
+    engine: llmEnabled() ? { mode: "llm", provider: provider(), model: model() } : { mode: "fast" },
+    stream: { ...stream.status, missing: stream.status.missing.slice(-5) },
+    queue: { waiting: queue.length, running, ...stats, by_priority: queue.reduce((m, r) => ((m[r.result.priority] = (m[r.result.priority] || 0) + 1), m), {}) },
+    batch: batchJob, summary: summary(), eval: latestEval(),
+  }),
+  "GET /api/items": ({ query }) => {
+    const v = query.get("view") || "priority", q = (query.get("q") || "").toLowerCase(), topic = query.get("topic"), sent = query.get("sentiment"), limit = Number(query.get("limit") || 200);
+    let list = all();
+    if (v === "priority") list = list.filter((x) => !x.result.is_spam && !x.result.is_off_topic);
+    if (v === "ambiguous") list = list.filter((x) => x.result.is_ambiguous);
+    if (v === "spam") list = list.filter((x) => x.result.is_spam || x.result.is_off_topic);
+    if (topic) list = list.filter((x) => x.result.topic === topic);
+    if (sent) list = list.filter((x) => x.result.sentiment === sent);
+    if (q) list = list.filter((x) => `${x.result.message_id} ${x.result.original} ${x.result.normalized}`.toLowerCase().includes(q));
+    list.sort(v === "priority" ? (a, b) => RANK[a.result.priority] - RANK[b.result.priority] || b.result.confidence - a.result.confidence || String(b.item.created_at).localeCompare(String(a.item.created_at)) : (a, b) => String(b.received_at).localeCompare(String(a.received_at)));
+    return { total: list.length, items: list.slice(0, limit).map(view) };
+  },
+  "GET /api/items/:id": ({ id }) => { const r = results.get(id); if (!r) throw Object.assign(new Error("not found"), { code: 404 }); return { ...view(r), detail: r.result }; },
+  // analyse one comment now (demo / organiser cases). body: {text} or {message_id} [+ post_id, social_user_id, platform, conversation_history]
+  "POST /api/analyze": async ({ body }) => {
+    let item;
+    if (body.message_id && !body.text) item = ds.items.find((i) => i.message_id === body.message_id) || results.get(body.message_id)?.item;
+    if (!item && body.message_id && !body.text) throw Object.assign(new Error(`message_id ${body.message_id} không có trong dữ liệu`), { code: 404 });
+    item ||= toItem({ message_id: body.message_id || `DEMO_${Date.now().toString(36)}`, content: body.text, platform: body.platform || "facebook", post_id: body.post_id, social_user_id: body.social_user_id, conversation_history: body.conversation_history, created_at: body.created_at || new Date().toISOString() }, ds);
+    const r = await analyze(item, track, { models, spam });
+    save({ result: r, item, source: "manual", stage: "final", received_at: new Date().toISOString() });
+    return { ...view(results.get(r.message_id)), detail: r };
+  },
+  // run the whole dataset (or N rows) through the queue
+  "POST /api/batch": async ({ body }) => {
+    const rows = [...new Map(ds.items.map((i) => [i.message_id, i])).values()].filter((i) => !results.has(i.message_id)).slice(0, Number(body.limit) || Infinity);
+    batchJob = { total: rows.length, started_at: new Date().toISOString() };
+    for (const it of rows) await ingest(it, "batch");
+    return batchJob;
+  },
+  // upload a Social_Messages-shaped file (csv / xlsx / json) {filename, data: base64}
+  "POST /api/upload": async ({ body }) => {
+    const tmp = path.join(STORE, `upload_${Date.now()}_${path.basename(String(body.filename || "upload.csv"))}`);
+    fs.writeFileSync(tmp, Buffer.from(String(body.data || ""), "base64"));
+    const rows = (await readTable(tmp)).map((m) => toItem(m, ds)).filter((i) => i.message_id && i.text);
+    if (!rows.length) throw Object.assign(new Error("Không tìm thấy dòng nào có message_id và nội dung (content / text)"), { code: 400 });
+    for (const it of rows) await ingest(it, "upload");
+    return { rows: rows.length };
+  },
+  "POST /api/stream/connect": ({ body }) => { stream.connect(body.url || process.env.STREAM_URL || OFFICIAL_URL); return stream.status; },
+  "POST /api/stream/disconnect": () => { stream.disconnect(); return stream.status; },
+  "POST /api/reset": () => { results.clear(); queue.length = 0; fs.writeFileSync(RESULTS, ""); return { ok: true }; },
+  "GET /api/trend": ({ query }) => {
+    const items = all().map((x) => ({ input: { created_at: x.item.created_at }, analysis: { sentiment: x.result.sentiment, topic: x.result.topic }, decision: { action: x.result.is_spam || x.result.is_off_topic ? "ignore" : "" } }));
+    // the data's own clock (created_at is historical), so the chart ends at the latest message
+    const now = Math.max(...items.map((i) => Date.parse(i.input.created_at) || 0), 0) || Date.now();
+    return sentimentTrend(items, { hours: Number(query.get("hours") || 24), tzOffset: Number(query.get("tz") || -420), now });
+  },
+};
+
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://x");
+  const send = (code, data, type = "application/json; charset=utf-8") => { res.writeHead(code, { "Content-Type": type, "Access-Control-Allow-Origin": "*" }); res.end(typeof data === "string" ? data : JSON.stringify(data)); };
+  try {
+    if (url.pathname === "/api/export.csv") {
+      const rows = all().map((x) => ({ ...x.result, platform: x.item.platform, created_at: x.item.created_at, stage: x.stage })).sort((a, b) => a.message_id.localeCompare(b.message_id));
+      res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="results.csv"' });
+      return res.end("﻿" + [CSV_FIELDS.join(","), ...rows.map((r) => CSV_FIELDS.map((f) => cell(r[f])).join(","))].join("\n") + "\n");
+    }
+    if (url.pathname.startsWith("/api/")) {
+      let key = `${req.method} ${url.pathname}`, id;
+      const m = url.pathname.match(/^\/api\/items\/([^/]+)$/);
+      if (m) { id = decodeURIComponent(m[1]); key = `${req.method} /api/items/:id`; }
+      if (req.method === "OPTIONS") { res.writeHead(204, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "GET,POST" }); return res.end(); }
+      const handler = routes[key];
+      if (!handler) return send(404, { error: "not found" });
+      const chunks = []; for await (const c of req) chunks.push(c);
+      const raw = Buffer.concat(chunks).toString("utf8");
+      return send(200, await handler({ body: raw ? JSON.parse(raw) : {}, id, query: url.searchParams }));
+    }
+    const file = path.join(ROOT, "public", url.pathname === "/" ? "intel.html" : path.normalize(url.pathname));
+    if (!file.startsWith(path.join(ROOT, "public")) || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream" });
+    fs.createReadStream(file).pipe(res);
+  } catch (e) {
+    console.error(e);
+    send(e.code >= 400 && e.code < 500 ? e.code : 500, { error: e.message });
+  }
+}).listen(PORT, async () => {
+  await loadData();
+  // re-queue anything that only has a fast result (e.g. after a restart)
+  if (llmEnabled()) { for (const r of results.values()) if (r.stage === "queued") queue.push(r); queue.sort((a, b) => RANK[a.result.priority] - RANK[b.result.priority]); pump(); }
+  console.log(`Social Intelligence · ${track.name} · engine: ${llmEnabled() ? `${provider()} · ${model()}` : "fast tier only"}`);
+  console.log(`Dashboard: http://localhost:${PORT}`);
+  if (process.env.STREAM_AUTOCONNECT !== "false") stream.connect(process.env.STREAM_URL || OFFICIAL_URL);
+});

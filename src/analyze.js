@@ -112,10 +112,13 @@ async function llmTier(item, norm, track, neighbors) {
       `Vietnamese social text uses teencode (ko=không, dc=được, j=gì, z=vậy, mk=mình), missing diacritics, emojis and sarcasm ("dịch vụ tuyệt vời ghê, 3 ngày chưa xem được 🙂" is negative). Read the intent.\n` +
       `Use the post being commented on to resolve short comments. If the comment is still unclear, set is_ambiguous=true and keep confidence low instead of guessing.\n` +
       `Spam = ads, scams, link farming, bot repetition -> topic "spam". Unrelated chatter -> topic "off_topic". Both get priority low.\n` +
+      `Write normalized_text, priority_reason and ambiguity_reason in Vietnamese (tiếng Việt có dấu), never in English.\n` +
       (shots ? `\nMost similar labeled comments from this brand (follow the same labeling conventions):\n${shots}` : ""),
     user:
       `Platform: ${item.platform}\n` +
       (item.post_context ? `Post: ${item.post_context}\n` : "") +
+      (item.conversation_history ? `Earlier in this thread: ${item.conversation_history}\n` : "") +
+      (item.message_type === "reply" && !item.conversation_history ? `This is a reply to another comment (not shown).\n` : "") +
       (p ? `Author: ${p.account_type || "user"}, ${p.followers} followers${p.verified ? ", verified" : ""}\n` : "") +
       (item.like_count ? `Likes on comment: ${item.like_count}\n` : "") +
       `Comment: ${norm.pre.masked}\nRule-normalized: ${norm.normalized}`,
@@ -145,7 +148,7 @@ export async function analyze(item, track, ctx = {}) {
 
   // spam: rules OR model; never let a real complaint be swallowed by one weak signal
   const is_spam = spam.is_spam || (llm ? llm.is_spam && llm.topic === "spam" : topic === "spam" && (nb?.topic[0]?.p ?? 0) > 0.6);
-  const is_off_topic = llm?.is_off_topic || topic === "off_topic";
+  const is_off_topic = topic === "off_topic"; // the chosen topic decides; the model's side flag is too noisy
   if (is_spam && !spamTopics.includes(topic)) topic = is_off_topic ? "off_topic" : "spam";
   if (spamTopics.includes(topic)) { sentiment = llm?.sentiment && topic === "off_topic" ? llm.sentiment : "neutral"; }
 

@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LumaPlay · Social Intelligence</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #fff; --line: #e3e6ea; --text: #1d2330; --muted: #6b7380; --accent: #2b6de0;
+  --c-neg: #ec4647; --c-mix: #f2a600; --c-neu: #9a9a9a; --c-pos: #257de0;
+  --p-urgent: #c62828; --p-high: #e8590c; --p-medium: #c99700; --p-low: #8a929c;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #14171c; --panel: #1c2027; --line: #2c323b; --text: #e6e9ee; --muted: #98a0ab; --accent: #5a93f0;
+    --c-neg: #d63d40; --c-mix: #d28e05; --c-neu: #7a7a7a; --c-pos: #338ced; --p-urgent: #ef5350; --p-high: #ff8a3d; --p-medium: #e0b400; --p-low: #7d8590; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 16px; margin: 0 8px 0 0; }
+.spacer { flex: 1; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .5; cursor: wait; }
+input, textarea, select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+.badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); white-space: nowrap; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+.dot.on { background: #2e9e5b; box-shadow: 0 0 0 3px color-mix(in srgb, #2e9e5b 25%, transparent); }
+.dot.warn { background: var(--p-medium); }
+.wrap { padding: 16px 20px; display: grid; gap: 14px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; min-width: 0; }
+.card > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.kpi b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+.kpi span { color: var(--muted); font-size: 12px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 14px; }
+.grid-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+@media (max-width: 1000px) { .grid2, .grid-main { grid-template-columns: 1fr; } }
+textarea { width: 100%; resize: vertical; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.tabs button.on { border-color: var(--accent); color: var(--accent); }
+.list { display: flex; flex-direction: column; gap: 6px; max-height: 70vh; overflow: auto; }
+.msg { border: 1px solid var(--line); border-left: 4px solid var(--p-low); border-radius: 10px; padding: 8px 10px; cursor: pointer; }
+.msg.sel { box-shadow: 0 0 0 2px var(--accent) inset; }
+.msg .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.p-urgent { --pc: var(--p-urgent); } .p-high { --pc: var(--p-high); } .p-medium { --pc: var(--p-medium); } .p-low { --pc: var(--p-low); }
+.msg[class*="p-"] { border-left-color: var(--pc); }
+.pbadge { background: var(--pc); color: #fff; border-color: var(--pc); font-weight: 600; }
+.s-positive { color: var(--c-pos); } .s-negative { color: var(--c-neg); } .s-mixed { color: var(--c-mix); } .s-neutral { color: var(--c-neu); }
+.conf { display: inline-block; width: 48px; height: 6px; border-radius: 3px; background: var(--line); vertical-align: middle; overflow: hidden; }
+.conf i { display: block; height: 100%; background: var(--accent); }
+.amb { color: var(--p-medium); }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.cmp div { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.cmp small, .lbl { color: var(--muted); font-size: 12px; display: block; margin-bottom: 2px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+ul.reasons { margin: 4px 0 0 18px; padding: 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+td.heat { color: #fff; font-weight: 600; text-align: center; }
+.muted { color: var(--muted); }
+.empty { color: var(--muted); text-align: center; padding: 30px 10px; }
+.tiers { font-size: 12px; color: var(--muted); margin-top: 8px; }
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 120px; padding-top: 6px; }
+.bars .col { flex: 1; display: flex; flex-direction: column-reverse; min-width: 6px; gap: 1px; }
+.bars .col i { display: block; border-radius: 2px 2px 0 0; }
+.axis { display: flex; gap: 3px; font-size: 10px; color: var(--muted); }
+.axis span { flex: 1; text-align: center; min-width: 6px; overflow: hidden; }
+.drop.over { outline: 2px dashed var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>LumaPlay · Social Intelligence</h1>
+  <span class="badge" id="engine"></span>
+  <span class="badge" id="streamBadge"><span class="dot"></span><span>Luồng</span></span>
+  <span class="badge" id="queueBadge"></span>
+  <span class="spacer"></span>
+  <button id="streamBtn">Kết nối luồng</button>
+  <button id="batchBtn" title="Phân tích toàn bộ Social_Messages trong bộ dữ liệu">▶ Chạy lô dữ liệu</button>
+  <button id="uploadBtn">📄 Tải file</button><input type="file" id="file" accept=".csv,.xlsx,.json" hidden>
+  <a href="/api/export.csv"><button>⬇ Xuất CSV</button></a>
+</header>
+
+<div class="wrap">
+  <section class="kpis" id="kpis"></section>
+
+  <section class="grid2">
+    <div class="card drop" id="tryCard">
+      <h2>Phân tích nhanh <span class="muted" style="text-transform:none;letter-spacing:0">nhập câu bất kỳ, hoặc một message_id</span></h2>
+      <textarea id="text" rows="3" placeholder="VD: Co ma giam gia nao hong admin oiiii 😍"></textarea>
+      <div class="row" style="margin-top:8px">
+        <input id="history" placeholder="Ngữ cảnh trước đó (tuỳ chọn)" style="flex:2;min-width:180px">
+        <input id="mid" placeholder="message_id (tuỳ chọn)" style="flex:1;min-width:120px">
+        <button class="primary" id="go">Phân tích</button>
+      </div>
+      <div class="chips" style="margin-top:8px">
+        <span class="muted">Thử:</span>
+        <button data-try="Co ma giam gia nao hong admin oiiii 😍">Viết tắt, không dấu</button>
+        <button data-try="Cái đó thì sao nhỉ?" data-hist="Trước đó: Mình bị trừ tiền hai lần khi đăng ký xem phim trên laptop.">Thiếu ngữ cảnh</button>
+        <button data-try="Nhận quà liền tay 🎁 inbox ngay ngay ngay!!!">Spam</button>
+        <button data-try="@LumaPlay Có ai đổi mật khẩu của mình lúc mình đang xem phim, nhờ hỗ trợ gấp!">Khẩn cấp</button>
+      </div>
+      <div id="tryOut"></div>
+    </div>
+    <div class="card">
+      <h2>Chủ đề × cảm xúc</h2>
+      <div id="matrix"></div>
+    </div>
+  </section>
+
+  <section class="grid-main">
+    <div class="card">
+      <div class="tabs" id="tabs">
+        <button data-v="priority" class="on">Cần xử lý trước</button>
+        <button data-v="ambiguous">Ca mơ hồ</button>
+        <button data-v="spam">Spam / không liên quan</button>
+        <button data-v="all">Mới nhất</button>
+        <input id="q" placeholder="Tìm nội dung / message_id" style="flex:1;min-width:140px">
+      </div>
+      <div class="list" id="list"><div class="empty">Chưa có bình luận. Bấm "Kết nối luồng" hoặc "Chạy lô dữ liệu".</div></div>
+    </div>
+    <div class="card" id="detail"><div class="empty">Chọn một bình luận để xem câu gốc, câu chuẩn hoá, lý do ưu tiên và độ tin cậy.</div></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card"><h2>Cảm xúc theo giờ <span class="muted" style="text-transform:none;letter-spacing:0">(theo giờ đăng của dữ liệu)</span></h2><div id="trend"></div></div>
+    <div class="card"><h2>Đánh giá trên tập giữ riêng</h2><div id="eval"></div></div>
+  </section>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const api = async (p, body) => { const r = await fetch(p, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
+const PRIO = { urgent: "Khẩn cấp", high: "Cao", medium: "Trung bình", low: "Thấp" };
+const SENT = { positive: "Tích cực", neutral: "Trung lập", negative: "Tiêu cực", mixed: "Lẫn lộn" };
+const pct = (x) => x == null ? "–" : `${Math.round(x * 100)}%`;
+let state = null, viewName = "priority", selected = null, topicLabel = {};
+
+const confBar = (c) => `<span class="conf" title="Độ tin cậy ${c}"><i style="width:${Math.round(c * 100)}%"></i></span> ${Math.round(c * 100)}%`;
+
+function card(r, full = true) {
+  return `<div class="chips">
+      <span class="badge pbadge p-${r.priority}">${PRIO[r.priority]}</span>
+      <span class="badge">${esc(r.topic_label || r.topic)}</span>
+      <span class="badge s-${r.sentiment}">${SENT[r.sentiment]}</span>
+      ${r.is_spam ? '<span class="badge">Spam</span>' : r.is_off_topic ? '<span class="badge">Không liên quan</span>' : ""}
+      ${r.is_ambiguous ? '<span class="badge amb">⚠ Mơ hồ</span>' : ""}
+      <span class="badge">Tin cậy ${confBar(r.confidence)}</span>
+    </div>
+    <div class="cmp"><div><small>Câu gốc</small>${esc(r.original)}</div><div><small>Đã chuẩn hoá</small>${esc(r.normalized)}</div></div>
+    ${r.normalization_changes?.length ? `<div class="muted" style="font-size:12px">Đã sửa: ${r.normalization_changes.map(esc).join(" · ")}</div>` : ""}
+    ${r.conversation_history ? `<div style="margin-top:6px"><span class="lbl">Ngữ cảnh</span>${esc(r.conversation_history)}</div>` : ""}
+    ${r.priority_reasons?.length ? `<div style="margin-top:6px"><span class="lbl">Lý do ưu tiên</span><ul class="reasons">${r.priority_reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+    ${r.is_ambiguous ? `<div style="margin-top:6px" class="amb"><span class="lbl">Vì sao mơ hồ</span><ul class="reasons">${r.ambiguity_reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+    ${r.spam_reasons?.length ? `<div style="margin-top:6px"><span class="lbl">Dấu hiệu spam</span>${r.spam_reasons.map(esc).join(" · ")}</div>` : ""}
+    ${full && r.detail ? tiers(r.detail) : ""}`;
+}
+function tiers(d) {
+  const t = d.tiers || {};
+  return `<div class="tiers">
+    ${t.llm ? `AI: ${esc(t.llm.topic)} / ${esc(t.llm.sentiment)} / ${esc(t.llm.priority)} (tự đánh giá ${Math.round(t.llm.confidence * 100)}%)<br>` : ""}
+    ${t.fast ? `Mô hình nhanh: ${t.fast.topic.map((x) => `${esc(x.label)} ${Math.round(x.p * 100)}%`).join(", ")}<br>` : ""}
+    ${t.neighbors?.length ? `Câu có nhãn giống nhất: ${t.neighbors.slice(0, 3).map((n) => `"${esc(n.text.slice(0, 50))}" → ${esc(n.topic)}`).join(" · ")}<br>` : ""}
+    ${esc(d.engine)} · ${d.latency_ms} ms${d.llm_error ? ` · <span class="amb">AI lỗi, dùng mô hình nhanh: ${esc(d.llm_error)}</span>` : ""}
+  </div>`;
+}
+
+async function refresh() {
+  state = await api("/api/state");
+  topicLabel = Object.fromEntries(state.track.topics.map((t) => [t.id, t.label]));
+  $("#engine").textContent = state.engine.mode === "llm" ? `${state.engine.provider === "ollama" ? "AI local" : "Claude"} · ${state.engine.model}` : "Mô hình nhanh (chưa bật AI)";
+  const st = state.stream;
+  const on = st.state === "connected";
+  $("#streamBadge").innerHTML = `<span class="dot ${on ? "on" : st.state === "reconnecting" ? "warn" : ""}"></span>Luồng: ${on ? (st.events ? `${st.events} bản tin` : "đã kết nối, chờ BTC phát") : st.state}${st.gaps ? ` · thiếu ${st.gaps}` : ""}${st.retries ? ` · gửi lại ${st.retries}` : ""}`;
+  $("#streamBtn").textContent = on || st.state === "connecting" || st.state === "reconnecting" ? "Ngắt luồng" : "Kết nối luồng";
+  const q = state.queue;
+  $("#queueBadge").textContent = state.engine.mode === "llm" ? `AI đang xử lý: ${q.running} · chờ ${q.waiting}${q.by_priority.urgent ? ` (${q.by_priority.urgent} khẩn)` : ""}` : `${q.fast} câu đã phân tích`;
+  const s = state.summary;
+  const tile = (v, l, title = "") => `<div class="card kpi" title="${esc(title)}"><b>${v}</b><span>${l}</span></div>`;
+  $("#kpis").innerHTML = [
+    tile(s.total, "bình luận đã phân tích"),
+    tile(`<span style="color:var(--p-urgent)">${s.by_priority.urgent || 0}</span> / <span style="color:var(--p-high)">${s.by_priority.high || 0}</span>`, "khẩn cấp / cao"),
+    tile(s.ambiguous, "ca mơ hồ cần người xem"),
+    tile(`${s.spam} / ${s.off_topic}`, "spam / không liên quan"),
+    tile(s.avg_confidence == null ? "–" : `${Math.round(s.avg_confidence * 100)}%`, "độ tin cậy trung bình"),
+    tile(state.eval ? pct(Object.values(state.eval.variants).at(-1).topic) : "–", "chủ đề đúng (tập giữ riêng)", "npm run eval"),
+  ].join("");
+  renderMatrix(s.matrix); renderEval(state.eval);
+}
+
+function renderMatrix(m) {
+  const rows = Object.entries(m).map(([t, c]) => [t, c, c.positive + c.neutral + c.negative + c.mixed]).sort((a, b) => b[2] - a[2]);
+  if (!rows.length) { $("#matrix").innerHTML = '<div class="empty">Chưa có dữ liệu</div>'; return; }
+  const max = Math.max(...rows.flatMap(([, c]) => Object.values(c)));
+  const heat = (n, color) => n ? `<td class="heat" style="background:color-mix(in srgb, ${color} ${20 + 80 * n / max}%, transparent)">${n}</td>` : `<td class="muted" style="text-align:center">·</td>`;
+  $("#matrix").innerHTML = `<table><tr><th>Chủ đề</th><th>Tiêu cực</th><th>Lẫn lộn</th><th>Trung lập</th><th>Tích cực</th><th>Tổng</th></tr>` +
+    rows.map(([t, c, n]) => `<tr data-topic="${t}" style="cursor:pointer"><td>${esc(topicLabel[t] || t)}</td>${heat(c.negative, "var(--c-neg)")}${heat(c.mixed, "var(--c-mix)")}${heat(c.neutral, "var(--c-neu)")}${heat(c.positive, "var(--c-pos)")}<td>${n}</td></tr>`).join("") + `</table>`;
+}
+
+function renderEval(e) {
+  if (!e) { $("#eval").innerHTML = '<div class="muted">Chưa chạy. <code>npm run eval</code> chấm trên phần nhãn chưa dùng để tinh chỉnh.</div>'; return; }
+  $("#eval").innerHTML = `<div class="muted" style="margin-bottom:6px">Tinh chỉnh trên ${e.tune} câu có nhãn, chấm trên <b>${e.holdout}</b> câu chưa dùng · ${esc(e.engine)}</div>
+    <table><tr><th>Biến thể</th><th>Chủ đề</th><th>Macro-F1</th><th>Cảm xúc</th><th>Ưu tiên</th><th>Spam</th><th>ms/câu</th></tr>` +
+    Object.entries(e.variants).map(([k, v]) => `<tr><td>${k === "fast" ? "Mô hình nhanh" : "AI + mô hình nhanh"}</td><td>${pct(v.topic)}</td><td>${pct(v.topic_f1)}</td><td>${pct(v.sentiment)}</td><td>${pct(v.priority)}</td><td>${pct(v.spam)}</td><td>${v.ms}</td></tr>`).join("") + `</table>`;
+}
+
+let topicFilter = null;
+async function loadList() {
+  const p = new URLSearchParams({ view: viewName, limit: 150, q: $("#q").value });
+  if (topicFilter) p.set("topic", topicFilter);
+  const { items, total } = await api(`/api/items?${p}`);
+  $("#list").innerHTML = (topicFilter ? `<div class="muted">Lọc: ${esc(topicLabel[topicFilter])} · <a href="#" id="clearTopic">bỏ lọc</a></div>` : "") +
+    (items.length ? items.map((r) => `<div class="msg p-${r.priority} ${r.message_id === selected ? "sel" : ""}" data-id="${esc(r.message_id)}">
+      <div>${esc(r.original)}</div>
+      <div class="meta"><span class="badge pbadge p-${r.priority}">${PRIO[r.priority]}</span><span>${esc(r.topic_label)}</span><span class="s-${r.sentiment}">${SENT[r.sentiment]}</span><span>${confBar(r.confidence)}</span>${r.is_ambiguous ? '<span class="amb">⚠ mơ hồ</span>' : ""}${r.is_spam ? "<span>spam</span>" : ""}${r.stage === "queued" ? '<span title="Đã xếp loại bằng mô hình nhanh, đang chờ AI">⏳ chờ AI</span>' : ""}<span>${esc(r.platform)} · ${esc(r.message_id)}</span></div>
+    </div>`).join("") + (total > items.length ? `<div class="muted">… và ${total - items.length} bình luận khác</div>` : "") : '<div class="empty">Không có bình luận nào.</div>');
+}
+
+async function showDetail(id) {
+  selected = id;
+  const r = await api(`/api/items/${encodeURIComponent(id)}`);
+  $("#detail").innerHTML = `<h2>${esc(r.message_id)} <span class="muted" style="text-transform:none;letter-spacing:0">${esc(r.platform)} · ${esc(r.created_at?.slice(0, 16).replace("T", " "))} · ${r.likes ?? 0} lượt thích · ${esc(r.message_type || "")}</span></h2>${card(r)}
+    ${r.expected?.topic ? `<div class="tiers">Nhãn: ${esc(r.expected.topic)} / ${esc(r.expected.sentiment)} / ${esc(r.expected.priority)} ${r.expected.topic === r.topic ? "✓" : "✗"}</div>` : ""}`;
+  document.querySelectorAll(".msg").forEach((x) => x.classList.toggle("sel", x.dataset.id === id));
+}
+
+async function loadTrend() {
+  const t = await api(`/api/trend?hours=24&tz=${new Date().getTimezoneOffset()}`);
+  if (!t.total) { $("#trend").innerHTML = '<div class="empty">Chưa có dữ liệu</div>'; return; }
+  const max = Math.max(...t.buckets.map((b) => b.total), 1);
+  const seg = (n, c) => n ? `<i style="height:${(n / max) * 110}px;background:${c}" title="${n}"></i>` : "";
+  $("#trend").innerHTML = `<div class="bars">${t.buckets.map((b) => `<div class="col" title="${b.start.slice(11, 16)}: ${b.total} bình luận, ròng ${b.net ?? "–"}">${seg(b.counts.negative, "var(--c-neg)")}${seg(b.counts.mixed, "var(--c-mix)")}${seg(b.counts.neutral, "var(--c-neu)")}${seg(b.counts.positive, "var(--c-pos)")}</div>`).join("")}</div>
+    <div class="axis">${t.buckets.map((b, i) => `<span>${i % 3 === 0 ? new Date(b.start).getHours() + "h" : ""}</span>`).join("")}</div>
+    <div class="muted" style="margin-top:6px">${t.total} bình luận trong 24 giờ cuối của dữ liệu${t.worst ? ` · giờ căng nhất ${new Date(t.worst.start).getHours()}h (${Math.round(t.worst.negative_share * 100)}% tiêu cực, chủ đề ${esc(topicLabel[t.worst.top_topic] || t.worst.top_topic)})` : ""}</div>`;
+}
+
+// ---------- events ----------
+async function analyzeNow() {
+  const text = $("#text").value.trim(), mid = $("#mid").value.trim();
+  if (!text && !mid) return;
+  $("#go").disabled = true; $("#tryOut").innerHTML = '<div class="muted" style="margin-top:8px">Đang phân tích…</div>';
+  try {
+    const r = await api("/api/analyze", text ? { text, conversation_history: $("#history").value.trim() || undefined, message_id: mid || undefined } : { message_id: mid });
+    $("#tryOut").innerHTML = `<div style="margin-top:10px">${card(r)}</div>`;
+  } catch (e) { $("#tryOut").innerHTML = `<div class="amb" style="margin-top:8px">${esc(e.message)}</div>`; }
+  $("#go").disabled = false; refresh(); loadList();
+}
+$("#go").onclick = analyzeNow;
+$("#text").onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) analyzeNow(); };
+document.querySelectorAll("[data-try]").forEach((b) => b.onclick = () => { $("#text").value = b.dataset.try; $("#history").value = b.dataset.hist || ""; $("#mid").value = ""; analyzeNow(); });
+$("#tabs").onclick = (e) => { const v = e.target.dataset.v; if (!v) return; viewName = v; document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === v)); loadList(); };
+let qt; $("#q").oninput = () => { clearTimeout(qt); qt = setTimeout(loadList, 250); };
+$("#list").onclick = (e) => { if (e.target.id === "clearTopic") { e.preventDefault(); topicFilter = null; loadList(); return; } const m = e.target.closest(".msg"); if (m) showDetail(m.dataset.id); };
+$("#matrix").onclick = (e) => { const tr = e.target.closest("tr[data-topic]"); if (tr) { topicFilter = tr.dataset.topic; viewName = "all"; document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === "all")); loadList(); } };
+$("#streamBtn").onclick = async () => { const on = state?.stream.state !== "stopped" && state?.stream.state !== "idle"; await api(on ? "/api/stream/disconnect" : "/api/stream/connect", {}); refresh(); };
+$("#batchBtn").onclick = async (e) => { e.target.disabled = true; try { const j = await api("/api/batch", {}); e.target.textContent = `▶ Đã đưa ${j.total} câu vào hàng đợi`; } catch (err) { alert(err.message); } e.target.disabled = false; refresh(); loadList(); };
+$("#uploadBtn").onclick = () => $("#file").click();
+async function upload(f) {
+  if (!f) return;
+  const buf = new Uint8Array(await f.arrayBuffer()); let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  try { const j = await api("/api/upload", { filename: f.name, data: btoa(bin) }); alert(`Đã nhận ${j.rows} dòng từ ${f.name}`); } catch (e) { alert(e.message); }
+  refresh(); loadList();
+}
+$("#file").onchange = (e) => { upload(e.target.files[0]); e.target.value = ""; };
+addEventListener("dragover", (e) => { e.preventDefault(); });
+addEventListener("drop", (e) => { e.preventDefault(); upload(e.dataTransfer.files[0]); });
+
+async function tick() { try { await refresh(); await loadList(); } catch {} }
+tick(); loadTrend();
+setInterval(tick, 3000); setInterval(loadTrend, 15000);
+</script>
+</body>
+</html>

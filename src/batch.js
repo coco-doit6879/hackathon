@@ -9,7 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { loadTrack } from "./config.js";
-import { loadDataset, splitLabeled, toItem } from "./dataset.js";
+import { loadDataset, splitLabeled, toItem, templateKey } from "./dataset.js";
 import { parseFile } from "./ingest.js";
 import { trainModels } from "./textmodel.js";
 import { analyze, SpamTracker } from "./analyze.js";
@@ -19,7 +19,7 @@ const [cmd = "run"] = process.argv.slice(2).filter((a) => !a.startsWith("--") &&
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const flag = (k) => process.argv.includes(`--${k}`);
 const track = loadTrack(arg("track", process.env.TRACK || "social"));
-const DATA = arg("data", track.dataset || "datasets/synthetic");
+const DATA = arg("data", track.dataset || "datasets/official");
 const OUT = arg("out", "out");
 const CONC = Number(arg("concurrency", process.env.LLM_CONCURRENCY || 3));
 fs.mkdirSync(OUT, { recursive: true });
@@ -96,7 +96,8 @@ function metrics(pairs) { // [[expected, predicted]]
 async function evaluate() {
   await banner();
   const ds = await loadDataset(DATA);
-  const { tune, holdout } = splitLabeled(ds.items, { holdout: Number(arg("holdout", 0.2)) });
+  const group = arg("group", "template");
+  const { tune, holdout } = splitLabeled(ds.items, { holdout: Number(arg("holdout", 0.2)), group });
   let test = holdout;
   if (arg("limit")) test = test.slice(0, Number(arg("limit")));
   const models = trainModels(tune);
@@ -105,7 +106,9 @@ async function evaluate() {
   for (const it of [...ds.items].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))) spam.check(it);
   const tuneIds = new Set(tune.map((t) => t.message_id));
   if (test.some((t) => tuneIds.has(t.message_id))) throw new Error("leak: holdout overlaps tuning set");
-  console.log(`tuning: ${tune.length} labeled · holdout: ${test.length} (never used for training or few-shot)`);
+  const seen = new Set(tune.map((t) => templateKey(t.text)));
+  const overlap = test.filter((t) => seen.has(templateKey(t.text))).length;
+  console.log(`tuning: ${tune.length} labeled · holdout: ${test.length} (never used for training or few-shot) · split by ${group} · holdout wordings also seen in tuning: ${overlap}`);
   const variants = flag("fast-only") || !llmEnabled() ? [["fast", false]] : [["fast", false], ["llm+fast", true]];
   const report = { track: track.id, data: DATA, engine: llmEnabled() ? `${provider()} · ${model()}` : "fast", tune: tune.length, holdout: test.length, created_at: new Date().toISOString(), variants: {} };
   for (const [name, useLLM] of variants) {

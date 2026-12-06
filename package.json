@@ -3,13 +3,17 @@
   "version": "1.0.0",
   "description": "AI Social Responder - hackathon framework",
   "scripts": {
-    "start": "node src/server.js",
+    "start": "node src/intel-server.js",
     "eval": "node src/batch.js eval",
     "new-track": "node src/new-track.js",
     "batch": "node src/batch.js run",
     "eval:reply": "node src/cli.js",
     "gen-data": "node scripts/gen-synthetic.js",
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "start:reply": "node src/server.js",
+    "record": "node scripts/record-stream.js",
+    "label": "node scripts/label-official.js",
+    "mock-ws": "node scripts/mock-ws.js"
   },
   "keywords": [],
   "author": "",

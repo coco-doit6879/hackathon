@@ -112,20 +112,36 @@ export async function loadDataset(dir) {
   return { items, ...ctx, files };
 }
 
+/** Template key: the same comment modulo greeting prefix, diacritics, case, punctuation and stretched letters. */
+export function templateKey(text) {
+  return fold(text)
+    .replace(/^(@\w+|ad oi,?|ad xem giup minh voi\.?|cho minh gop mot y nhe\.?)\s*/g, "")
+    .replace(/(.)\1{2,}/g, "$1")
+    .replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
 /**
- * Deterministic stratified split of the labeled items: `tune` (few-shot pool / training) and `holdout` (evaluation only).
- * Retry rows are collapsed first so the same message never lands on both sides.
+ * Deterministic stratified split of the labeled items into `tune` (training / few-shot pool) and `holdout` (evaluation only).
+ * group="template" (default) keeps every variant of the same comment on one side, so the score measures
+ * generalisation to unseen wordings instead of memorised duplicates. Retry rows are collapsed first.
  */
-export function splitLabeled(items, { holdout = 0.2, by = "topic", seed = 7 } = {}) {
+export function splitLabeled(items, { holdout = 0.2, by = "topic", seed = 7, group = "template" } = {}) {
   const uniq = [...new Map(items.filter((i) => i.expected?.topic).map((i) => [i.message_id, i])).values()];
-  const groups = new Map();
-  for (const it of uniq) { const g = it.expected[by]; groups.set(g, [...(groups.get(g) || []), it]); }
-  const h = (s) => { let x = seed; for (const c of s) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
+  const keyOf = (it) => (group === "template" ? templateKey(it.text) : it.message_id);
+  const bundles = new Map();
+  for (const it of uniq) { const k = keyOf(it); bundles.set(k, [...(bundles.get(k) || []), it]); }
+  const strata = new Map();
+  for (const [k, list] of bundles) { const g = list[0].expected[by]; strata.set(g, [...(strata.get(g) || []), [k, list]]); }
+  const h = (s) => { let x = (2166136261 ^ seed) >>> 0; for (const c of s) x = Math.imul(x ^ c.charCodeAt(0), 16777619) >>> 0; return x; };
   const tune = [], test = [];
-  for (const list of groups.values()) {
-    const sorted = [...list].sort((a, b) => h(a.message_id) - h(b.message_id));
-    const k = Math.max(1, Math.round(sorted.length * holdout));
-    test.push(...sorted.slice(0, k)); tune.push(...sorted.slice(k));
+  for (const list of strata.values()) {
+    const sorted = [...list].sort((a, b) => h(a[0]) - h(b[0]));
+    const total = sorted.reduce((n, [, l]) => n + l.length, 0);
+    let taken = 0;
+    for (const [, l] of sorted) {
+      // a label with a single wording stays in tuning (nothing to learn from otherwise)
+      if (sorted.length > 1 && taken < total * holdout) { test.push(...l); taken += l.length; } else tune.push(...l);
+    }
   }
   return { tune, holdout: test };
 }

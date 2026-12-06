@@ -51,7 +51,7 @@ const R = [
   // playback / technical
   [/het loi v502|xem duoc .* roi, cam on|phat lai sau loi .* xem duoc/, "playback_error", "positive", "low"],
   [/e103 .*mua goi|bao e103/, "playback_error", "negative", "high"],
-  [/v502|lag|hinh bi dung|xoay vong|tap moi mo khong duoc|khong thay nut phat|khong phat duoc|giat/, "playback_error", "negative", "medium"],
+  [/v502|lag|hinh bi dung|xoay vong|tap moi mo khong duoc|(khong|ko) thay nut phat|khong phat duoc|giat/, "playback_error", "negative", "medium"],
   // customer service
   [/that vong vi da lien he|chua duoc phan hoi|chang ai tra loi|khong ai tra loi|phan hoi lau/, "customer_service", "negative", "high"],
   // copyright
@@ -59,7 +59,9 @@ const R = [
   // spoilers
   [/lo ket thuc|dung ke het doan cuoi|dung spoil|spoil/, "spoiler", "negative", "medium"],
   // schedule
-  [/dang thong tin sai|bai cu ghi .* lich moi/, "schedule_release", "negative", "medium"],
+  [/dang thong tin sai|bai cu ghi .* lich moi|bai nay bao .* ma app ghi/, "schedule_release", "negative", "medium"],
+  [/lich dung la .* hay/, "schedule_release", "neutral", "medium"],
+  [/chua thay tap \d+/, "schedule_release", "neutral", "low"],
   [/lich phat|lich chieu|khi nao .*mo xem|duoc mo xem vao luc nao|tap moi ra|tap tiep theo chieu|bao gio co phan|tap \d+ (dau|hom nay khong thay)|lich dau/, "schedule_release", "neutral", "low"],
   // content info & requests
   [/phu de|thuyet minh|long tieng|them phim|the loai|dai bao (nhieu phut|lau)/, "content_request", "neutral", "low"],
