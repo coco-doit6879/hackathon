@@ -4,118 +4,541 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Social Responder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #f6f7f9; --panel: #fff; --ink: #16181d; --muted: #6b7280; --line: #e5e7eb;
-  --accent: #2563eb; --pos: #16a34a; --neg: #dc2626; --mix: #d97706; --neu: #64748b; --crit: #b91c1c;
+  --bg: #f8f9fb;
+  --panel: #ffffff;
+  --recessed: #f1f3f6;
+  --ink: #0f172a;
+  --ink-2: #475569;
+  --muted: #64748b;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+  --accent: #2563eb;
+  --accent-soft: rgba(37, 99, 235, 0.08);
+  --pos: #15803d;
+  --pos-soft: rgba(21, 128, 61, 0.1);
+  --neg: #dc2626;
+  --neg-soft: rgba(220, 38, 38, 0.1);
+  --mix: #d97706;
+  --mix-soft: rgba(217, 119, 6, 0.1);
+  --neu: #64748b;
+  --crit: #b91c1c;
+  --c-neg: #e11d48;
+  --c-mix: #f59e0b;
+  --c-neu: #94a3b8;
+  --c-pos: #2563eb;
+  --grid: #f1f5f9;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
-:root { --c-neg: #ec4647; --c-mix: #f2a600; --c-neu: #9a9a9a; --c-pos: #257de0; --grid: #eceef1; }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #0f1115; --panel: #171a21; --ink: #e8eaf0; --muted: #9aa3b2; --line: #2a2f3a; --accent: #6b9cff;
-          --c-neg: #d63d40; --c-mix: #d28e05; --c-neu: #7a7a7a; --c-pos: #338ced; --grid: #232833; }
+  :root {
+    --bg: #0b0d11;
+    --panel: #12151c;
+    --recessed: #181c26;
+    --ink: #f1f5f9;
+    --ink-2: #cbd5e1;
+    --muted: #94a3b8;
+    --line: #1e2430;
+    --line-strong: #2e3646;
+    --accent: #3b82f6;
+    --accent-soft: rgba(59, 130, 246, 0.14);
+    --pos: #22c55e;
+    --pos-soft: rgba(34, 197, 94, 0.14);
+    --neg: #f87171;
+    --neg-soft: rgba(248, 113, 113, 0.14);
+    --mix: #fbbf24;
+    --mix-soft: rgba(251, 191, 36, 0.14);
+    --neu: #94a3b8;
+    --crit: #ef4444;
+    --c-neg: #f43f5e;
+    --c-mix: #f59e0b;
+    --c-neu: #64748b;
+    --c-pos: #3b82f6;
+    --grid: #1a202c;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+    --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+  }
 }
+
 * { box-sizing: border-box; }
-body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
-header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
-header h1 { font-size: 16px; margin: 0 12px 0 0; }
-select, button, textarea, input { font: inherit; color: inherit; }
-select, input, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
-button { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button.danger { color: var(--neg); }
-button:disabled { opacity: .5; cursor: wait; }
-.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); white-space: nowrap; }
+body {
+  margin: 0;
+  font: 13.5px/1.55 var(--font-sans);
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Header Command Bar */
+header {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 10px 20px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 8px;
+}
+.brand-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--ink);
+  color: var(--panel);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+header h1 {
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  margin: 0;
+}
+.hdr-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+select, button, textarea, input {
+  font: inherit;
+  color: inherit;
+}
+select, input, textarea {
+  background: var(--recessed);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 6px 10px;
+  font-size: 13px;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+select:focus, input:focus, textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--panel);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 7px;
+  padding: 6px 11px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+button:hover:not(:disabled) {
+  background: var(--recessed);
+  border-color: var(--line-strong);
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+button.primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+button.danger {
+  color: var(--neg);
+}
+button.danger:hover:not(:disabled) {
+  background: var(--neg-soft);
+  border-color: var(--neg);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+button svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  background: var(--recessed);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+#engine {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
 .spacer { flex: 1; }
-main { display: grid; grid-template-columns: 380px 1fr; gap: 16px; padding: 16px 20px; }
-@media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px; } }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; padding: 16px 20px 0; }
-.stat b { display: block; font-size: 22px; }
-.stat span { color: var(--muted); font-size: 12px; }
-.bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin-top: 6px; background: var(--line); }
-.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
-.tabs button.on { border-color: var(--accent); color: var(--accent); }
-.list { display: flex; flex-direction: column; gap: 6px; max-height: 62vh; overflow: auto; }
-.row { padding: 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
-.row.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
-.row .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
-.s-positive { color: var(--pos); } .s-negative { color: var(--neg); } .s-mixed { color: var(--mix); } .s-neutral { color: var(--neu); }
+
+/* Segmented Control */
+.seg {
+  display: inline-flex;
+  background: var(--recessed);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+.seg button {
+  border: 0;
+  background: transparent;
+  border-radius: 5px;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.seg button:hover:not(.on) {
+  color: var(--ink);
+  background: transparent;
+}
+.seg button.on {
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Layout */
+.container {
+  max-width: 1480px;
+  margin: 0 auto;
+}
+main {
+  display: grid;
+  grid-template-columns: 400px 1fr;
+  gap: 16px;
+  padding: 16px 20px 28px;
+  align-items: start;
+}
+@media (max-width: 960px) {
+  main { grid-template-columns: 1fr; padding: 12px 16px; }
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  box-shadow: var(--shadow-sm);
+}
+.card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+/* KPI Stats */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  padding: 16px 20px 0;
+}
+.stat {
+  padding: 12px 14px;
+}
+.stat b {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.stat span {
+  display: block;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  margin-top: 2px;
+}
+.bar {
+  display: flex;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 8px;
+  background: var(--recessed);
+}
+
+/* Tabs & Queue List */
+.tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.tabs button {
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 4px 9px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.tabs button:hover {
+  background: var(--recessed);
+  color: var(--ink);
+  border-color: transparent;
+}
+.tabs button.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+  border-color: transparent;
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 60vh;
+  overflow: auto;
+  padding-right: 2px;
+}
+.row {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  background: var(--panel);
+  transition: border-color 0.15s, background 0.15s;
+}
+.row:hover {
+  background: var(--recessed);
+  border-color: var(--line-strong);
+}
+.row.sel {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.row .meta {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  align-items: center;
+}
+
+/* Semantic Colors */
+.s-positive { color: var(--pos); }
+.s-negative { color: var(--neg); }
+.s-mixed { color: var(--mix); }
+.s-neutral { color: var(--neu); }
 .a-escalate, .u-critical { background: var(--crit); color: #fff; border-color: var(--crit); }
-.a-needs_approval { border-color: var(--mix); color: var(--mix); }
-.a-auto_post, .st-posted { border-color: var(--pos); color: var(--pos); }
+.a-needs_approval { border-color: var(--mix); color: var(--mix); background: var(--mix-soft); }
+.a-auto_post, .st-posted { border-color: var(--pos); color: var(--pos); background: var(--pos-soft); }
 .a-ignore { color: var(--muted); }
-.pipeline { display: flex; gap: 4px; flex-wrap: wrap; margin: 8px 0 14px; }
-.step { flex: 1; min-width: 110px; padding: 8px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; }
-.step b { display: block; font-size: 13px; }
-h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
-.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px 16px; }
-.kv span { color: var(--muted); }
-.doc { border-left: 3px solid var(--accent); padding: 6px 10px; margin: 6px 0; background: var(--bg); border-radius: 0 8px 8px 0; font-size: 13px; }
-textarea { width: 100%; min-height: 110px; resize: vertical; }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-.warn { color: var(--mix); } .muted { color: var(--muted); }
-.empty { color: var(--muted); text-align: center; padding: 40px 10px; }
 .a-incident { background: #7c2d12; color: #fff; border-color: #7c2d12; }
-#incidents { padding: 16px 20px 0; display: flex; flex-direction: column; gap: 10px; }
+
+/* Pipeline & Detail */
+.pipeline {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 10px 0 18px;
+}
+.step {
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--recessed);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.step b {
+  display: block;
+  font-size: 12.5px;
+  margin-bottom: 2px;
+}
+h3 {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 18px 0 8px;
+}
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px 16px;
+}
+.kv span { color: var(--muted); font-size: 12.5px; }
+.doc {
+  border-left: 2px solid var(--accent);
+  padding: 8px 12px;
+  margin: 6px 0;
+  background: var(--recessed);
+  border-radius: 0 7px 7px 0;
+  font-size: 13px;
+}
+textarea { width: 100%; min-height: 110px; resize: vertical; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.warn { color: var(--mix); }
+.muted { color: var(--muted); }
+.empty {
+  color: var(--muted);
+  text-align: center;
+  padding: 56px 16px;
+  font-size: 13px;
+}
+
+/* Incidents */
+#incidents {
+  padding: 16px 20px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
 #incidents:empty { display: none; }
-.drop { margin-top: 12px; border: 1.5px dashed var(--line); text-align: center; cursor: pointer; transition: border-color .15s, background .15s; }
-.drop:hover, .drop:focus-visible, .drop.over, body.dragging .drop { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
-.drop .muted { font-size: 12px; margin-top: 4px; }
-.progress { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 8px; }
-.progress i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
-#uploadStatus { text-align: left; font-size: 13px; margin-top: 8px; }
-#uploadStatus:empty { display: none; }
-.incident { border: 2px solid var(--crit); border-radius: 12px; padding: 12px 14px; background: var(--panel); display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; }
+.incident {
+  border: 1.5px solid var(--crit);
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: var(--panel);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 16px;
+  box-shadow: var(--shadow-sm);
+}
 .incident.acknowledged { border-color: var(--mix); }
-.incident.resolved { border-color: var(--line); opacity: .75; }
-.incident .title { font-weight: 600; font-size: 15px; }
-.incident .title .pulse { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--crit); margin-right: 6px; animation: pulse 1.2s infinite; }
-.incident.acknowledged .pulse { background: var(--mix); } .incident.resolved .pulse { background: var(--pos); animation: none; }
-@keyframes pulse { 50% { opacity: .25; } }
+.incident.resolved { border-color: var(--line); opacity: 0.72; }
+.incident .title { font-weight: 600; font-size: 14.5px; }
+.incident .title .pulse {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--crit);
+  margin-right: 8px;
+  animation: pulse 1.2s infinite;
+}
+.incident.acknowledged .pulse { background: var(--mix); }
+.incident.resolved .pulse { background: var(--pos); animation: none; }
+@keyframes pulse { 50% { opacity: 0.25; } }
 .spark { display: flex; align-items: flex-end; gap: 2px; height: 40px; }
-.spark i { width: 9px; background: var(--crit); border-radius: 2px 2px 0 0; min-height: 2px; opacity: .85; }
+.spark i { width: 8px; background: var(--crit); border-radius: 2px 2px 0 0; min-height: 2px; opacity: 0.85; }
 .incident textarea { min-height: 64px; grid-column: 1 / -1; }
 .incident .actions { grid-column: 1 / -1; margin-top: 0; }
 @media (max-width: 700px) { .incident { grid-template-columns: 1fr; } }
+
+/* Upload Dropzone */
+.drop {
+  margin-top: 12px;
+  border: 1.5px dashed var(--line-strong);
+  text-align: center;
+  cursor: pointer;
+  background: var(--panel);
+  transition: border-color 0.15s, background 0.15s;
+}
+.drop:hover, .drop:focus-visible, .drop.over, body.dragging .drop {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.drop .muted { font-size: 12px; margin-top: 4px; line-height: 1.45; }
+.progress { height: 5px; border-radius: 999px; background: var(--recessed); overflow: hidden; margin-top: 8px; }
+.progress i { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
+#uploadStatus { text-align: left; font-size: 12.5px; margin-top: 10px; }
+#uploadStatus:empty { display: none; }
+
+/* Trend Section */
 .trend { margin: 16px 20px 0; }
 @media (max-width: 900px) { .trend { margin: 12px 16px 0; } }
 .trend-head { display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; }
-.trend-head b { font-size: 15px; }
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.seg button { border: 0; border-radius: 0; padding: 4px 10px; }
-.seg button.on { background: var(--accent); color: #fff; }
-.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--ink); }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
-.insight { margin: 6px 0 2px; color: var(--muted); }
+.trend-head b { font-size: 14px; font-weight: 600; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -0.5px; }
+.insight { margin: 8px 0 4px; font-size: 12.5px; color: var(--muted); }
 .insight b { color: var(--ink); font-size: inherit; }
 .chart-wrap { position: relative; }
 .chart-wrap svg { display: block; width: 100%; overflow: visible; }
-.chart-wrap text { fill: var(--muted); font-size: 11px; }
-.chart-title { font-size: 12px; color: var(--muted); margin: 10px 0 2px; }
-.tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); min-width: 160px; z-index: 3; }
-.tip .r { display: flex; justify-content: space-between; gap: 14px; }
+.chart-wrap text { fill: var(--muted); font-size: 11px; font-family: var(--font-mono); }
+.chart-title { font-size: 11.5px; color: var(--muted); margin: 12px 0 4px; font-weight: 500; }
+.tip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  box-shadow: var(--shadow-md);
+  min-width: 165px;
+  z-index: 5;
+}
+.tip .r { display: flex; justify-content: space-between; gap: 14px; font-variant-numeric: tabular-nums; }
 .tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
-.tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
-.tbl th, .tbl td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.tbl th, .tbl td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+.tbl th { color: var(--muted); font-weight: 500; }
 .tbl th:first-child, .tbl td:first-child, .tbl th:last-child, .tbl td:last-child { text-align: left; }
-details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 8px; }
+details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 10px; user-select: none; }
+details summary:hover { color: var(--ink); }
 </style>
 </head>
 <body>
 <header>
-  <h1>🤖 AI Social Responder</h1>
-  <label>Track <select id="track"></select></label>
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    </span>
+    <h1>AI Social Responder</h1>
+  </div>
+  <label class="hdr-group">Track <select id="track"></select></label>
   <span id="engine" class="badge"></span>
   <span class="seg" id="pilot" title="Co-pilot: người duyệt mọi phản hồi · Auto-pilot: câu an toàn, độ tin cậy cao được tự đăng">
     <button data-auto="false">Co-pilot</button><button data-auto="true">Auto-pilot</button>
   </span>
   <span class="spacer"></span>
-  <button id="runSamples">▶ Chạy dữ liệu mẫu</button>
-  <button id="liveStream">📡 Bật Live Stream</button>
-  <button id="spike" hidden>⚡ Giả lập sự cố</button>
+  <button id="runSamples">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+    Chạy dữ liệu mẫu
+  </button>
+  <button id="liveStream">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
+    Bật Live Stream
+  </button>
+  <button id="spike" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+    Giả lập sự cố
+  </button>
   <button id="reset" class="danger">Xoá hàng đợi</button>
 </header>
 
+<div class="container">
 <section id="incidents"></section>
 <section class="stats" id="stats"></section>
 
@@ -145,17 +568,20 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
 <main>
   <div>
     <div class="card">
-      <b>Bình luận mới</b>
-      <div class="grid2" style="margin:8px 0">
+      <div class="card-title">Bình luận mới</div>
+      <div class="grid2" style="margin:10px 0 8px">
         <input id="author" placeholder="Tên người dùng">
         <select id="platform"><option>facebook</option><option>tiktok</option><option>instagram</option><option>youtube</option></select>
       </div>
       <input id="context" placeholder="Ngữ cảnh bài đăng (tuỳ chọn)" style="width:100%;margin-bottom:8px">
-      <textarea id="text" placeholder="Dán bình luận vào đây…" style="min-height:70px"></textarea>
+      <textarea id="text" placeholder="Dán bình luận vào đây…" style="min-height:74px"></textarea>
       <div class="actions"><button class="primary" id="send">Xử lý</button></div>
     </div>
     <div class="card drop" id="drop" tabindex="0" role="button" aria-label="Tải file bình luận lên">
-      <b>📄 Tải file bình luận lên</b>
+      <div class="card-title" style="display:inline-flex;align-items:center;gap:6px">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        Tải file bình luận lên
+      </div>
       <div class="muted">Kéo thả hoặc bấm để chọn file CSV, Excel (.xlsx) hoặc JSON. Cột nội dung: text / comment / nội dung / bình luận.<br>Có cột topic / sentiment thì dashboard tính luôn độ chính xác.</div>
       <input type="file" id="file" accept=".csv,.xlsx,.json,.txt" hidden>
       <div id="uploadStatus"></div>
@@ -167,6 +593,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
   </div>
   <div class="card" id="detail"><div class="empty">Chọn một bình luận để xem toàn bộ chuỗi xử lý</div></div>
 </main>
+</div>
 
 <script>
 const $ = (s) => document.querySelector(s);
@@ -192,6 +619,21 @@ async function refresh() {
   renderUpload();
   renderIncidents(); renderStats(); renderList(); loadTrend(); if (selected) renderDetail(state.items.find((i) => i.id === selected));
 }
+
+// Auto-refresh every 3s when new WebSocket/ingested items arrive
+let lastItemsCount = -1;
+setInterval(async () => {
+  if (uploadTimer) return;
+  try {
+    const next = await api("/api/state");
+    if (next.items.length !== lastItemsCount) {
+      lastItemsCount = next.items.length;
+      state = next;
+      renderIncidents(); renderStats(); renderList(); loadTrend();
+      if (selected) renderDetail(state.items.find((i) => i.id === selected));
+    }
+  } catch {}
+}, 3000);
 
 let uploadTimer = null;
 function renderUpload() {
@@ -399,59 +841,62 @@ function renderList() {
 
 function renderDetail(i) {
   if (!i) return;
-  const a = i.analysis, d = i.draft, t = Object.fromEntries(i.trace.map((x) => [x.stage, x.ms]));
+  const a = i.analysis, d = i.draft;
   const topicLabel = state.track.topics.find((x) => x.id === a.topic)?.label || a.topic;
+  const SENT = { positive: "Tích cực", negative: "Tiêu cực", mixed: "Lẫn lộn", neutral: "Trung lập" };
+  const URG = { low: "Thấp", medium: "Trung bình", high: "Cao", critical: "Khẩn cấp" };
+  const INTENT = { question: "Hỏi thông tin", complaint: "Khiếu nại / Góp ý", praise: "Khen ngợi", request: "Yêu cầu hỗ trợ", other: "Khác" };
+  const confTopic = Math.round((a.topic_confidence ?? 0) * 100);
+  const confReply = Math.round((d.confidence ?? 0) * 100);
+
   $("#detail").innerHTML = `
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <b style="font-size:15px">${esc(i.input.author || "Ẩn danh")}</b>
+      <b style="font-size:16px">${esc(i.input.author || "Ẩn danh")}</b>
       <span class="badge">${esc(i.input.platform)}</span>
       <span class="badge a-${i.decision.action}">${ACTION[i.decision.action]}</span>
       <span class="badge st-${i.status}">${STATUS[i.status]}</span>
-      <span class="muted">SLA ${i.sla_minutes} phút</span>
+      <span class="muted">Hạn xử lý: ${i.sla_minutes} phút</span>
     </div>
-    ${i.incident_id ? `<div style="margin-top:6px"><span class="badge a-incident">${esc(i.incident_id)}</span> Bình luận này thuộc một sự cố diện rộng. Trả lời bằng thông báo chung ở banner phía trên.</div>` : ""}
+    ${i.incident_id ? `<div style="margin-top:8px;padding:8px 10px;border-radius:6px;background:rgba(245,158,11,.12)"><span class="badge a-incident">${esc(i.incident_id)}</span> Bình luận này thuộc sự cố chung. Nên dùng thông báo chung ở phía trên.</div>` : ""}
     ${i.input.post_context ? `<div class="muted" style="margin-top:6px">Bài đăng: ${esc(i.input.post_context)}</div>` : ""}
-    <p style="font-size:15px;margin:10px 0">“${esc(i.input.text)}”</p>
 
-    <div class="pipeline">
-      <div class="step"><b>1 · Tiền xử lý</b>${i.pre.lang} · PII: ${i.pre.pii.join(", ") || "không"}${i.pre.flags.isSpam ? " · <span class='warn'>spam</span>" : ""}<br><span class="muted">${t.preprocess} ms</span></div>
-      <div class="step"><b>2 · Chủ đề</b>${esc(topicLabel)}<br><span class="muted">tin cậy ${Math.round(a.topic_confidence * 100)}% · ${t.classify} ms</span></div>
-      <div class="step"><b>3 · Cảm xúc</b><span class="s-${a.sentiment}">${a.sentiment} (${a.sentiment_score})</span> · ${a.emotion}${a.is_sarcastic ? " · mỉa mai" : ""}<br><span class="muted">${a.urgency}</span></div>
-      <div class="step"><b>4 · Tri thức</b>${i.docs.length} đoạn KB<br><span class="muted">${t.retrieve} ms</span></div>
-      <div class="step"><b>5 · Sinh phản hồi</b>tin cậy ${Math.round((d.confidence ?? 0) * 100)}%<br><span class="muted">${d.engine} · ${t.generate} ms</span></div>
-      <div class="step"><b>6 · Định tuyến</b>${ACTION[i.decision.action]}<br><span class="muted">${i.decision.assignee || ""}</span></div>
+    <div style="margin:12px 0;padding:12px 14px;border-radius:8px;background:rgba(255,255,255,.04);border-left:3px solid #60a5fa">
+      <div style="font-size:15px;line-height:1.5">“${esc(i.input.text)}”</div>
+      ${i.pre.normalized && i.pre.normalized !== i.input.text ? `<div class="muted" style="margin-top:6px;font-size:12px">Đã làm sạch: “${esc(i.pre.normalized)}”</div>` : ""}
     </div>
 
-    <h3>Phân tích</h3>
+    <div class="pipeline" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
+      <div class="step"><b>Chủ đề</b>${esc(topicLabel)}<br><span class="muted">Độ chắc chắn: ${confTopic}%</span></div>
+      <div class="step"><b>Cảm xúc</b><span class="s-${a.sentiment}">${SENT[a.sentiment] || a.sentiment}</span>${a.is_sarcastic ? " · mỉa mai" : ""}<br><span class="muted">Mức độ: ${URG[a.urgency] || a.urgency}</span></div>
+      <div class="step"><b>Kiểm tra nhanh</b>${i.pre.flags.isSpam ? "<span class='warn'>Tin rác (Spam)</span>" : "Bình thường"}<br><span class="muted">Thông tin cá nhân: ${i.pre.pii.length ? "Có (đã ẩn)" : "Không"}</span></div>
+      <div class="step"><b>Hướng xử lý</b>${ACTION[i.decision.action]}<br><span class="muted">${a.needs_reply ? "Cần trả lời" : "Không cần trả lời"}</span></div>
+    </div>
+
+    <h3>Thông tin chi tiết</h3>
     <div class="grid2">
-      <div class="kv"><span>Ý định:</span> ${a.intent}</div>
-      <div class="kv"><span>Cần trả lời:</span> ${a.needs_reply ? "có" : "không"}</div>
-      <div class="kv"><span>Chủ đề phụ:</span> ${a.secondary_topics.join(", ") || "-"}</div>
-      <div class="kv"><span>Thực thể:</span> ${esc(a.key_entities.join(", ") || "-")}</div>
+      <div class="kv"><span>Mục đích:</span> ${INTENT[a.intent] || a.intent}</div>
+      <div class="kv"><span>Từ khóa chính:</span> ${esc(a.key_entities.join(", ") || "Không có")}</div>
     </div>
-    <div class="kv" style="margin-top:4px"><span>Tóm tắt:</span> ${esc(a.summary)}</div>
-    ${a.llm_error || d.llm_error ? `<div class="warn">LLM lỗi, đã dùng fallback: ${esc(a.llm_error || d.llm_error)}</div>` : ""}
+    ${i.decision.reasons.length ? `<div class="kv" style="margin-top:6px"><span>Lý do chọn hướng xử lý:</span> ${i.decision.reasons.map(esc).join(" · ")}</div>` : ""}
 
-    <h3>Lý do định tuyến</h3>
-    <ul style="margin:0;padding-left:18px">${i.decision.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
-
-    <h3>Tri thức truy xuất</h3>
-    ${i.docs.map((x) => `<div class="doc"><b>[${esc(x.id)}] ${esc(x.title)}</b> <span class="muted">score ${x.score}${d.kb_ids_used?.includes(x.id) ? " · đã dùng" : ""}</span><br>${esc(x.body)}</div>`).join("") || `<div class="muted">Không có</div>`}
-
-    <h3>Phản hồi ${i.status === "posted" ? "đã đăng" : "đề xuất"}</h3>
+    <h3>Câu trả lời ${i.status === "posted" ? "đã đăng" : "gợi ý"} <span class="muted" style="font-weight:400;font-size:12px">(Độ phù hợp: ${confReply}%)</span></h3>
     <textarea id="reply" ${i.status !== "pending" ? "readonly" : ""}>${esc(i.final_reply || d.reply)}</textarea>
-    ${d.move_to_private ? `<div class="muted">↪ Chuyển sang inbox${d.private_message ? `: “${esc(d.private_message)}”` : ""}</div>` : ""}
-    ${d.internal_note ? `<div class="muted">Ghi chú nội bộ: ${esc(d.internal_note)}</div>` : ""}
-    ${i.issues.length ? `<div class="warn">Guardrails: ${i.issues.map(esc).join(" · ")}</div>` : ""}
+    ${d.move_to_private ? `<div class="muted">↪ Gợi ý nhắn riêng${d.private_message ? `: “${esc(d.private_message)}”` : ""}</div>` : ""}
+    ${i.issues.length ? `<div class="warn" style="margin-top:4px">Lưu ý kiểm tra: ${i.issues.map(esc).join(" · ")}</div>` : ""}
     ${i.status === "pending" ? `
       <div class="actions">
-        <button class="primary" data-act="approve">✓ Duyệt & đăng</button>
-        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer" title="Lưu câu trả lời này vào kb/learned.md để AI tự học cho lần sau"><input type="checkbox" id="saveKb"> Lưu vào KB</label>
+        <button class="primary" data-act="approve">✓ Duyệt & gửi</button>
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer" title="Lưu câu trả lời này để AI học cho lần sau"><input type="checkbox" id="saveKb"> Lưu làm mẫu</label>
         <button data-act="regenerate">↻ Viết lại</button>
-        <input id="feedback" placeholder="Góp ý để viết lại (vd: ngắn hơn, thêm xin lỗi)" style="flex:1;min-width:180px">
-        <button class="danger" data-act="reject">✕ Từ chối</button>
+        <input id="feedback" placeholder="Yêu cầu sửa (vd: ngắn gọn hơn, lịch sự hơn)" style="flex:1;min-width:180px">
+        <button class="danger" data-act="reject">✕ Bỏ qua</button>
       </div>` : ""}
-    ${i.publish ? `<div class="muted" style="margin-top:6px">Kênh đăng: ${esc(i.publish.channel || i.publish.error)}${i.edited ? " · đã chỉnh sửa trước khi đăng" : ""}${i.saved_to_kb ? " · đã lưu vào KB" : ""}</div>` : ""}
+    ${i.docs.length ? `
+      <details style="margin-top:12px">
+        <summary class="muted" style="cursor:pointer;font-size:12px">Xem ${i.docs.length} tài liệu tham khảo đã dùng</summary>
+        <div style="margin-top:6px">${i.docs.map((x) => `<div class="doc"><b>${esc(x.title)}</b><br>${esc(x.body)}</div>`).join("")}</div>
+      </details>` : ""}
+    ${i.publish ? `<div class="muted" style="margin-top:6px">Đã gửi qua: ${esc(i.publish.channel || i.publish.error)}${i.edited ? " · đã chỉnh sửa" : ""}</div>` : ""}
   `;
 }
 

@@ -11,6 +11,7 @@ import { llmEnabled, model, provider, llmStatus } from "./llm.js";
 import { sentimentTrend } from "./trend.js";
 import { parseFile } from "./ingest.js";
 import { incidentStore, syncIncidents, summarize, timeline, personalize, groupOf } from "./incident.js";
+import { startWsClient, wsStatus } from "./ws-client.js";
 
 const argTrack = process.argv.find((a, i) => process.argv[i - 1] === "--track");
 let track = loadTrack(argTrack || process.env.TRACK || listTracks()[0].id);
@@ -113,7 +114,9 @@ const routes = {
     incident_window: track.incident?.window_minutes,
     incidents: incidentView(),
     upload: upload?.track === track.id ? upload : null,
+    ws: wsStatus(),
   }),
+  "GET /api/ws/status": () => wsStatus(),
   "GET /api/trend": ({ query }) => sentimentTrend(store.all(track.id), {
     hours: Math.min(Math.max(Number(query.get("hours")) || 12, 1), 168),
     tzOffset: Number(query.get("tz")) || 0,
@@ -256,4 +259,5 @@ http.createServer(async (req, res) => {
 }).listen(PORT, () => {
   console.log(`AI Social Responder · track: ${track.name} · engine: ${llmEnabled() ? `${provider()} · ${model()}` : "mock (no API key)"}`);
   console.log(`Dashboard: http://localhost:${PORT}`);
+  startWsClient((item) => processOne(item));
 });
