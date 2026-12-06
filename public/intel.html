@@ -399,7 +399,6 @@ function card(r, full = true) {
       <span class="badge s-${r.sentiment}">${SENT[r.sentiment]}</span>
       ${r.is_spam ? '<span class="badge">Spam</span>' : r.is_off_topic ? '<span class="badge">Không liên quan</span>' : ""}
       ${r.is_ambiguous ? '<span class="badge amb">⚠ Mơ hồ</span>' : ""}
-      <span class="badge">Tin cậy ${confBar(r.confidence)}</span>
     </div>
     <div class="cmp"><div><small>Câu gốc</small>${r.explain ? highlight(r.explain) : esc(r.original)}</div><div><small>Đã chuẩn hoá</small>${esc(r.normalized)}</div></div>
     ${r.normalization_changes?.length ? `<div class="muted" style="font-size:12px">Đã sửa: ${r.normalization_changes.map(esc).join(" · ")}</div>` : ""}
@@ -445,7 +444,6 @@ async function refresh() {
     tile(`<span style="color:var(--p-urgent)">${s.by_priority.urgent || 0}</span> / <span style="color:var(--p-high)">${s.by_priority.high || 0}</span>`, "Khẩn cấp / cao"),
     tile(s.ambiguous, "Ca mơ hồ cần người xem"),
     tile(`${s.spam} / ${s.off_topic}`, "Spam / không liên quan"),
-    tile(s.avg_confidence == null ? "–" : `${Math.round(s.avg_confidence * 100)}%`, "Độ tin cậy trung bình"),
     tile(state.eval ? pct(Object.values(state.eval.variants).at(-1).topic) : "–", "Chủ đề đúng trên tập giữ riêng", "npm run eval"),
   ].join("");
   renderMatrix(s.matrix); renderActionChart(s.by_action || {}); renderFilmChart(s.by_film || []); renderEval(state.eval); renderAlerts(state.alerts || []);
@@ -524,7 +522,7 @@ async function loadList() {
   $("#list").innerHTML = (activeFilters.length ? `<div class="muted">Lọc: ${activeFilters.join(" · ")} · <a href="#" id="clearTopic">bỏ lọc</a></div>` : "") +
     (items.length ? items.map((r) => `<div class="msg p-${r.priority} ${r.message_id === selected ? "sel" : ""}" data-id="${esc(r.message_id)}">
       <div>${esc(r.original)}</div>
-      <div class="meta"><span class="badge pbadge p-${r.priority}">${PRIO[r.priority]}</span><span>${esc(r.topic_label)}</span><span class="s-${r.sentiment}">${SENT[r.sentiment]}</span><span>${confBar(r.confidence)}</span>${r.is_ambiguous ? '<span class="amb">⚠ mơ hồ</span>' : ""}${r.is_spam ? "<span>spam</span>" : ""}${r.stage === "queued" ? '<span title="Đã xếp loại bằng mô hình nhanh, đang chờ AI">⏳ chờ AI</span>' : ""}<span>${esc(r.platform)} · ${esc(r.message_id)}</span></div>
+      <div class="meta"><span class="badge pbadge p-${r.priority}">${PRIO[r.priority]}</span><span>${esc(r.topic_label)}</span><span class="s-${r.sentiment}">${SENT[r.sentiment]}</span>${r.is_ambiguous ? '<span class="amb">⚠ mơ hồ</span>' : ""}${r.is_spam ? "<span>spam</span>" : ""}${r.stage === "queued" ? '<span title="Đã xếp loại bằng mô hình nhanh, đang chờ AI">⏳ chờ AI</span>' : ""}<span>${esc(r.platform)} · ${esc(r.message_id)}</span></div>
     </div>`).join("") + (total > items.length ? `<div class="muted">… và ${total - items.length} bình luận khác</div>` : "") : '<div class="empty">Không có bình luận nào.</div>');
 }
 

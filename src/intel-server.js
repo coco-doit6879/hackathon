@@ -24,8 +24,8 @@ import { buildXlsx } from "./xlsx.js";
 const PORT = Number(process.env.PORT || 3000);
 const track = loadTrack(process.env.TRACK && !/^[123]$/.test(process.env.TRACK) ? process.env.TRACK : "social");
 const DATA = process.env.DATA_DIR || track.dataset;
-const CONC = Number(process.env.LLM_CONCURRENCY || 2);
-const BATCH_SIZE = Math.max(1, Math.min(10, Number(process.env.LLM_BATCH_SIZE || 6)));
+const CONC = Number(process.env.LLM_CONCURRENCY || 1);
+const BATCH_SIZE = Math.max(1, Math.min(10, Number(process.env.LLM_BATCH_SIZE || 4)));
 const BATCH_WAIT_MS = Number(process.env.LLM_BATCH_WAIT_MS || 100);
 const INGEST_CONC = Math.max(1, Math.min(32, Number(process.env.INGEST_CONCURRENCY || 16)));
 const STORE = path.resolve(ROOT, process.env.INTEL_DIR || "data/intel");
@@ -216,11 +216,23 @@ const replayStatus = () => { const { client, timer, ...r } = replay; return { ..
 
 // ---------- brief + explanation ----------
 let lastBrief = null;
+const SENT_LEX = {
+  negative: /^(xam|nham|do|chan|te|che|loi|lag|giat|phien|buon|that|vong|phi|rac|gia|tran|cung|buc|gian|v502|e103)$/i,
+  positive: /^(hay|cuon|dinh|tuyet|xuat|sac|dep|thich|yeu|ngon|zui|vui|on|chuan|xin|muot|cam)$/i,
+  negEmoji: /[😒🙄👎😡🤬😠😤🤮🤢😞💔😭😢🙃]/u,
+  posEmoji: /[😍🥰❤️❤👍🔥]/u,
+};
 // which words of the original comment pushed the fast model towards the final topic / sentiment
 function explain(rec) {
   if (!models) return null;
   const t = rec.item.text, r = rec.result;
-  return { topic: r.topic, sentiment: r.sentiment, topic_words: wordEvidence(models.topic, t, r.topic), sentiment_words: wordEvidence(models.sentiment, t, r.sentiment) };
+  const sw = wordEvidence(models.sentiment, t, r.sentiment).map((x) => {
+    const f = x.text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/[^a-z0-9]/g, "");
+    const hitNeg = (r.sentiment === "negative" || r.sentiment === "mixed") && (SENT_LEX.negative.test(f) || SENT_LEX.negEmoji.test(x.text));
+    const hitPos = (r.sentiment === "positive" || r.sentiment === "mixed") && (SENT_LEX.positive.test(f) || SENT_LEX.posEmoji.test(x.text));
+    return (hitNeg || hitPos) ? { ...x, w: Math.max(x.w, 1.5) } : x;
+  });
+  return { topic: r.topic, sentiment: r.sentiment, topic_words: wordEvidence(models.topic, t, r.topic), sentiment_words: sw };
 }
 // ---------- views ----------
 function episodeOf(rec) {
