@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { llmEnabled, structured } from "./llm.js";
 import { preprocess, fold, TEENCODE } from "./pipeline/preprocess.js";
+import { memoryKey } from "./textmodel.js";
 import { has } from "./pipeline/classify.js";
 
 const SENTIMENTS = ["positive", "neutral", "negative", "mixed"];
@@ -52,8 +53,12 @@ const DEICTIC = /\b(cai do|cai kia|cai nay thi|vay con|the con|nhu tren|chuyen d
 // ("hay đến mức ngủ ngon trong rạp"), so the pair alone flags the comment for a person and stops an auto-reply.
 const IRONY_PRAISE = /\b(hay (qua|den|that|ghe|lam)|xuat sac|dinh (cao|that)|tuyet voi|xin (that|qua|ghe)|chuan (that|qua|ghe)|cam on|dang (dong )?tien|sang tao|on dinh|logic|song dong|chu dao|nhanh (lam|ghe|that))\b/;
 const IRONY_BAD = /\b(ngu (ngon|gat|quen)|buon ngu|chua mat ngu|ru ngu|mot bieu cam|1 bieu cam|canh nhu (1|mot)|dien do|mat go|doan (truoc|duoc het)|nhu game|game doi dau|kinh mo|xem quang cao|phi tien|tru tien|chua xem duoc|xoay vong|doi tiep|moi (co )?\d+ (ngay|tuan|thang))\b/;
-export const ironyPair = (text) => { const f = fold(text); return IRONY_PRAISE.test(f) && IRONY_BAD.test(f); };
-const SPAM_RE = [/kiem tien/, /click (vao )?link/, /nha cai/, /nap dau/, /vay tien/, /tang (like|follow|sub)/, /ban (tai khoan|acc)/, /\.(xyz|top|click|vip)\b/, /khong can the chap/, /uy tin so 1/];
+// chit-chat that never concerns the service (greetings, roll calls, weather, food), unless an issue word is present
+const CHITCHAT = /\b(chao (ca nha|moi nguoi|cac ban)|diem danh|an (trua|toi|sang) (mon )?gi|an gi chua|co mua khong|troi (dang )?(mua|nang|lanh|nong)|good (morning|night)|hello (ca nha|moi nguoi))\b/;
+const ISSUE_WORDS = /\b(loi|tien|thanh toan|goi|tap|app|ung dung|tai khoan|mat khau|giat|lag|ma giam|code|hoan|tru|ban quyen|lich|phat|dang nhap|ho tro)\b/;
+export const ironyPair =(text) => { const f = fold(text); return IRONY_PRAISE.test(f) && IRONY_BAD.test(f); };
+const SPAM_RE = [/kiem tien/, /click (vao )?link/, /nha cai/, /nap dau/, /vay tien/, /tang (like|follow|sub)/, /ban (tai khoan|acc)/, /\.(xyz|top|click|vip)\b/, /khong can the chap/, /uy tin so 1/,
+  /viec nhe luong cao/, /mua (follow|like|sub|view|tim)/, /inbox ngay/, /click nhan qua/, /nhan qua (lien tay|mien phi)/, /bam theo doi nhan qua/, /(nhan qua ){2,}/, /\.invalid\b/];
 export class SpamTracker {
   constructor({ windowMin = 60, minAuthors = 3 } = {}) { this.seen = new Map(); this.windowMs = windowMin * 60e3; this.minAuthors = minAuthors; }
   key(text) { return fold(text).replace(/[^a-z0-9]+/g, " ").trim(); }
@@ -177,8 +182,26 @@ export async function analyze(item, track, ctx = {}) {
   const nb = m ? { topic: m.topic.predict(item.text), sentiment: m.sentiment.predict(item.text), priority: m.priority.predict(item.text) } : null;
   const neighbors = m ? m.neighbors.search(`${item.text}`, 8, (r) => r.message_id === item.message_id) : [];
 
+  // cases the rules settle on their own: the model would add 5-15 s and nothing else
+  const f0 = fold(item.text);
+  const chitchat = norm.words <= 10 && CHITCHAT.test(f0) && !ISSUE_WORDS.test(f0);
+  const pointerAlone = norm.words <= 8 && DEICTIC.test(f0) && !item.conversation_history;
+  const rule_final = spam.is_spam && spam.content ? "spam rõ ràng (quảng cáo / link)"
+    : chitchat ? "tán gẫu, không liên quan đến dịch vụ"
+    : pointerAlone ? "chỉ trỏ về tin trước mà không có tin trước: hỏi lại" : null;
+
+  // memory of comments already processed: an exact repeat of a comment a person labelled takes that label.
+  // Not for pointers or replies in a thread (their meaning depends on what came before).
+  const memo = m?.memory && !item.conversation_history && !DEICTIC.test(f0) ? m.memory.get(memoryKey(item.text)) : null;
+  const memory_hit = memo && memo.message_id !== item.message_id ? memo : null;
+  // fast tier very sure (on the holdout: 33/34 right on topic + sentiment + priority at ≥ 0.99), nothing that needs reading
+  const g = item.grounding;
+  const fastSure = nb && nb.topic[0]?.p >= 0.99 && nb.sentiment[0]?.p >= 0.99 && nb.priority[0]?.label !== "urgent"
+    && !ironyPair(item.text) && !item.conversation_history && !(g && (g.mismatch || g.status === "unknown_episode"));
+  const llm_skipped = rule_final || (memory_hit ? `trùng bình luận đã có nhãn (${memory_hit.message_id})` : fastSure ? "mô hình nhanh chắc ≥ 99%" : null);
+
   let llm = null, llm_error;
-  const useLLM = llmEnabled() && ctx.useLLM !== false && !(ctx.cascade && nb && nb.topic[0]?.p >= ctx.cascade && nb.sentiment[0]?.p >= ctx.cascade && !spam.reasons.length);
+  const useLLM = llmEnabled() && ctx.useLLM !== false && !llm_skipped && !(ctx.cascade && nb && nb.topic[0]?.p >= ctx.cascade && nb.sentiment[0]?.p >= ctx.cascade && !spam.reasons.length);
   let llm_cached = false;
   if (useLLM) {
     try {
@@ -200,11 +223,13 @@ export async function analyze(item, track, ctx = {}) {
   const nbTopic = nb?.topic[0]?.label, nbSent = nb?.sentiment[0]?.label;
   let topic = llm?.topic || (topicIds.includes(nbTopic) ? nbTopic : null) || track.topics.find((t) => t.fallback)?.id || topicIds[0];
   let sentiment = llm?.sentiment || nbSent || "neutral";
+  if (chitchat) { topic = "off_topic"; sentiment = "neutral"; }
   // irony is a complaint whatever label the model gave the literal words
   const irony = ironyPair(`${item.text} ${norm.normalized}`);
   const is_sarcastic = Boolean(llm?.is_sarcastic) || irony;
   if (is_sarcastic && sentiment === "positive") sentiment = "negative";
   let priority = llm?.priority || nb?.priority[0]?.label || "low";
+  if (memory_hit) ({ topic, sentiment, priority } = memory_hit);
   const spamTopics = track.spam_topics || ["spam", "off_topic"];
 
   // follow-ups that only point back ("cái đó thì sao?", "vậy còn cái kia?") depend on the thread: without the LLM,
@@ -218,7 +243,7 @@ export async function analyze(item, track, ctx = {}) {
 
   // spam: rules OR model; never let a real complaint be swallowed by one weak signal
   // many people repeating the same complaint is an incident, not spam: behaviour-only signals need the model to agree
-  const is_spam = (spam.is_spam && (spam.content || spamTopics.includes(topic))) || (llm ? llm.is_spam && llm.topic === "spam" : topic === "spam" && (nb?.topic[0]?.p ?? 0) > 0.6);
+  const is_spam = (spam.is_spam && (spam.content || spamTopics.includes(topic))) || (memory_hit ? memory_hit.is_spam === true || topic === "spam" : llm ?llm.is_spam && llm.topic === "spam" : topic === "spam" && (nb?.topic[0]?.p ?? 0) > 0.6);
   const is_off_topic = topic === "off_topic" && !needsContext; // the chosen topic decides; the model's side flag is too noisy
   if (is_spam && !spamTopics.includes(topic)) topic = is_off_topic ? "off_topic" : "spam";
   if (spamTopics.includes(topic)) { sentiment = llm?.sentiment && topic === "off_topic" ? llm.sentiment : "neutral"; }
@@ -254,6 +279,8 @@ export async function analyze(item, track, ctx = {}) {
   else if (nb) confidence = 0.6 * (nb.topic[0]?.p ?? 0) + 0.4 * (nb.sentiment[0]?.p ?? 0);
   else confidence = 0.3;
   if (is_spam && spam.is_spam) confidence = Math.max(confidence, 0.9);
+  if (chitchat) confidence = Math.max(confidence, 0.85);
+  if (memory_hit) confidence = memory_hit.is_ambiguous ? 0.6 : 0.97;
   if (needsContext && !is_spam) confidence = Math.min(confidence, llm ? 0.75 : contextTopic ? 0.6 : 0.4);
   confidence = Number(Math.min(0.99, confidence).toFixed(2));
 
@@ -266,6 +293,7 @@ export async function analyze(item, track, ctx = {}) {
   // disagreement only matters when the fast tier is itself confident
   if (item.grounding && !is_spam && (item.grounding.status === "unknown_episode" || item.grounding.mismatch)) amb.push(item.grounding.mismatch ? `nhắc phim khác bài đăng: ${item.grounding.mismatch}` : "không xác định được phim/tập trong catalog: cần hỏi lại (POL010)");
   if (nb && llm && agreeTopic === false && !is_spam && (nb.topic[0]?.p ?? 0) >= 0.6) amb.push(`hai tầng phân loại khác nhau (AI: ${topic}, mô hình nhanh: ${nbTopic})`);
+  if (memory_hit?.is_ambiguous) amb.push("người gán nhãn đánh dấu câu này là mơ hồ");
   if (!is_spam && confidence < 0.5) amb.push(`độ tin cậy thấp (${confidence})`);
   if (llm?.secondary_topic && llm.secondary_topic !== "none" && llm.secondary_topic !== topic && !amb.length && confidence < 0.7) amb.push(`có thể thuộc cả chủ đề ${llm.secondary_topic}`);
 
@@ -295,7 +323,9 @@ export async function analyze(item, track, ctx = {}) {
       fast: nb ? { topic: nb.topic.slice(0, 3).map((x) => ({ ...x, p: Number(x.p.toFixed(2)) })), sentiment: nb.sentiment.slice(0, 2).map((x) => ({ ...x, p: Number(x.p.toFixed(2)) })), priority: nb.priority[0]?.label } : null,
       neighbors: neighbors.slice(0, 4).map((n) => ({ message_id: n.message_id, text: n.text, topic: n.expected.topic, sentiment: n.expected.sentiment, score: n.score })),
     },
-    engine: llm ? "llm+fast" : nb ? "fast" : "rules",
+    engine: llm ? "llm+fast" : memory_hit ? "memory" : rule_final ? "rules" : nb ? "fast" : "rules",
+    rule_final, // set when the rules decided alone
+    llm_skipped, // why the model was not needed (rules, a labelled repeat, or a very sure fast tier); null = it was
     llm_error,
     llm_cached,
     latency_ms: Date.now() - t0,

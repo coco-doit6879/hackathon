@@ -91,7 +91,19 @@ export function trainModels(labeled) {
     sentiment: new NaiveBayes().fit(labeled, text, (r) => r.expected?.sentiment),
     priority: new NaiveBayes().fit(labeled, text, (r) => r.expected?.priority),
     neighbors: new Neighbors(labeled, text),
+    memory: labelMemory(labeled),
   };
+}
+
+/** Same words, ignoring case, accents, punctuation and @mentions. */
+export const memoryKey = (text) => fold(String(text)).replace(/@w+/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+
+// Comments a person has already labelled: an exact repeat (the organisers' stream repeats a lot) takes that label
+// instead of asking the model again. Only built from the data the models are trained on, so the holdout never hits it.
+function labelMemory(labeled) {
+  const m = new Map();
+  for (const r of labeled) { const k = memoryKey(r.text); if (k.length >= 4 && r.expected && !m.has(k)) m.set(k, { ...r.expected, message_id: r.message_id }); }
+  return m;
 }
 
 /**

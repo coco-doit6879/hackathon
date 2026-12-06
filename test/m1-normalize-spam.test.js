@@ -54,3 +54,22 @@ test("template key groups wording variants (greeting, diacritics, stretched lett
   assert.equal(templateKey("@LumaPlay Tập 3 đâu rồi ad ơiiii?"), templateKey("Tap 3 dau roi ad oi"));
   assert.notEqual(templateKey("Tập 3 đâu rồi?"), templateKey("Tập 4 đâu rồi?"));
 });
+
+test("rules settle clear spam and chit-chat alone, so the model is not called for them", async () => {
+  const { analyze, SpamTracker } = await import("../src/analyze.js");
+  const { loadTrack } = await import("../src/config.js");
+  const track = loadTrack("social"), spam = new SpamTracker();
+  const a = (text, extra = {}) => analyze({ message_id: `R${Math.random()}`, text, platform: "tiktok", created_at: "2026-10-01T10:00:00Z", ...extra }, track, { spam });
+  for (const t of ["MUA FOLLOW GIÁ RẺ, inbox ngay!!!", "Việc nhẹ lương cao!!! bấm theo dõi nhận quà 🎁", "CLICK NHẬN QUÀ MIỄN PHÍ example.invalid/bonus!!!"]) {
+    const r = await a(t); assert.ok(r.rule_final?.startsWith("spam"), t); assert.equal(r.is_spam, true, t); assert.equal(r.action, "IGNORE", t);
+  }
+  for (const t of ["Chào cả nhà", "Ai đang xem điểm danh nàoooo", "Mọi người ăn trưa món gì vậy?"]) {
+    const r = await a(t); assert.ok(r.rule_final, t); assert.equal(r.topic, "off_topic", t); assert.equal(r.action, "IGNORE", t);
+  }
+  // an issue word keeps it with the model: this is a real question, not chit-chat
+  assert.equal((await a("Chào cả nhà, app bị lỗi đăng nhập ai biết sửa không?")).rule_final, null);
+  assert.equal((await a("Làm sao nhận quà sự kiện vậy ad?")).rule_final, null);
+  // a pointer with no thread: ask back; with a thread the model reads the thread
+  assert.ok((await a("Cái đó thì sao nhỉ?")).rule_final);
+  assert.equal((await a("Cái đó thì sao nhỉ?", { conversation_history: "Tập 3 bị lỗi V502" })).rule_final, null);
+});

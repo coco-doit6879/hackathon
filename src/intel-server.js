@@ -52,7 +52,7 @@ class LlmCache extends Map {
   set(k, p) { super.set(k, p); p.then((v) => fs.appendFileSync(this.file, JSON.stringify({ k, v }) + "\n"), () => {}); return this; }
 }
 const llmCache = new LlmCache(path.join(STORE, "llm-cache.jsonl"));
-const stats = { received: 0, fast: 0, llm: 0, llm_cached: 0, llm_errors: 0, started_at: new Date().toISOString() };
+const stats = { received: 0, fast: 0, llm: 0, llm_cached: 0, rules: 0, memory: 0, fast_sure: 0, llm_errors: 0, started_at: new Date().toISOString() };
 
 async function ingest(item, source, meta = {}) {
   if (!item?.message_id || !item.text) return null;
@@ -62,9 +62,13 @@ async function ingest(item, source, meta = {}) {
   spam.check(item);
   const fast = await analyze(item, track, { models, spam, useLLM: false });
   stats.fast++;
-  const rec = { result: fast, item, source, stage: llmEnabled() ? "queued" : "final", received_at: new Date().toISOString(), meta };
+  // the model is only asked when it adds something: rules (clear spam, chit-chat, pointer without a thread), the memory of
+  // labelled comments and a very sure fast tier settle the rest at once (fast.llm_skipped says which)
+  const needsModel = llmEnabled() && !fast.llm_skipped;
+  if (fast.llm_skipped) stats[fast.engine === "memory" ? "memory" : fast.rule_final ? "rules" : "fast_sure"]++;
+  const rec = { result: fast, item, source, stage: needsModel ? "queued" : "final", received_at: new Date().toISOString(), meta };
   save(rec);
-  if (llmEnabled()) { queue.push(rec); queue.sort(byUrgency); pump(); }
+  if (needsModel) { queue.push(rec); queue.sort(byUrgency); pump(); }
   return rec;
 }
 
@@ -77,7 +81,7 @@ function pump() {
   while (running < CONC && queue.length) {
     const rec = queue.shift(); running++;
     analyze(rec.item, track, { models, spam, llmCache }).then((r) => {
-      if (r.engine === "llm+fast") { stats.llm++; if (r.llm_cached) stats.llm_cached++; } else stats.llm_errors++;
+      if (r.engine === "llm+fast") { stats.llm++; if (r.llm_cached) stats.llm_cached++; } else if (!r.llm_skipped) stats.llm_errors++;
       save({ ...rec, result: r, stage: "final", analysed_at: new Date().toISOString() });
     }).catch((e) => { stats.llm_errors++; console.error(e.message); }).finally(() => { running--; pump(); });
   }
@@ -287,7 +291,17 @@ http.createServer(async (req, res) => {
 }).listen(PORT, async () => {
   await loadData();
   // re-queue anything that only has a fast result (e.g. after a restart)
-  if (llmEnabled()) { for (const r of results.values()) if (r.stage === "queued") queue.push(r); queue.sort(byUrgency); pump(); }
+  // (what the rules, the label memory or a sure fast tier can settle now is finalised here instead of waiting for the model)
+  if (llmEnabled()) {
+    let settled = 0;
+    for (const r of [...results.values()]) {
+      if (r.stage !== "queued") continue;
+      const fast = await analyze(r.item, track, { models, spam, useLLM: false });
+      if (fast.llm_skipped) { save({ ...r, result: fast, stage: "final", analysed_at: new Date().toISOString() }); settled++; } else queue.push(r);
+    }
+    if (settled) console.log(`backlog: ${settled} settled without the model, ${queue.length} left for it`);
+    queue.sort(byUrgency); pump();
+  }
   console.log(`Social Intelligence · ${track.name} · engine: ${llmEnabled() ? `${provider()} · ${model()}` : "fast tier only"}`);
   console.log(`Dashboard: http://localhost:${PORT}`);
   if (process.env.STREAM_AUTOCONNECT !== "false") stream.connect(process.env.STREAM_URL || OFFICIAL_URL);
