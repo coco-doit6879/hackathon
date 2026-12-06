@@ -43,7 +43,16 @@ const save = (rec) => { results.set(rec.result.message_id, rec); fs.appendFileSy
 // ---------- queue: fast result now, LLM refinement by priority ----------
 const RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
 const queue = []; let running = 0;
-const stats = { received: 0, fast: 0, llm: 0, llm_errors: 0, started_at: new Date().toISOString() };
+// identical comment + situation -> one model call (see analyze.js llmKey); kept on disk so a restart starts warm
+class LlmCache extends Map {
+  constructor(file) {
+    super(); this.file = file;
+    if (fs.existsSync(file)) for (const line of fs.readFileSync(file, "utf8").split("\n")) { try { const { k, v } = JSON.parse(line); super.set(k, Promise.resolve(v)); } catch {} }
+  }
+  set(k, p) { super.set(k, p); p.then((v) => fs.appendFileSync(this.file, JSON.stringify({ k, v }) + "\n"), () => {}); return this; }
+}
+const llmCache = new LlmCache(path.join(STORE, "llm-cache.jsonl"));
+const stats = { received: 0, fast: 0, llm: 0, llm_cached: 0, llm_errors: 0, started_at: new Date().toISOString() };
 
 async function ingest(item, source, meta = {}) {
   if (!item?.message_id || !item.text) return null;
@@ -55,15 +64,20 @@ async function ingest(item, source, meta = {}) {
   stats.fast++;
   const rec = { result: fast, item, source, stage: llmEnabled() ? "queued" : "final", received_at: new Date().toISOString(), meta };
   save(rec);
-  if (llmEnabled()) { queue.push(rec); queue.sort((a, b) => RANK[a.result.priority] - RANK[b.result.priority] || String(a.item.created_at).localeCompare(String(b.item.created_at))); pump(); }
+  if (llmEnabled()) { queue.push(rec); queue.sort(byUrgency); pump(); }
   return rec;
 }
+
+// urgent and high first; everything else newest first. The fast tier's medium-vs-low guess is only ~62% right,
+// so it should not keep a comment that just arrived waiting behind a backlog of older ones.
+const LANE = { urgent: 0, high: 1, medium: 2, low: 2 };
+const byUrgency = (a, b) => LANE[a.result.priority] - LANE[b.result.priority] || String(b.received_at).localeCompare(String(a.received_at)) || String(b.item.created_at).localeCompare(String(a.item.created_at));
 
 function pump() {
   while (running < CONC && queue.length) {
     const rec = queue.shift(); running++;
-    analyze(rec.item, track, { models, spam }).then((r) => {
-      if (r.engine === "llm+fast") stats.llm++; else stats.llm_errors++;
+    analyze(rec.item, track, { models, spam, llmCache }).then((r) => {
+      if (r.engine === "llm+fast") { stats.llm++; if (r.llm_cached) stats.llm_cached++; } else stats.llm_errors++;
       save({ ...rec, result: r, stage: "final", analysed_at: new Date().toISOString() });
     }).catch((e) => { stats.llm_errors++; console.error(e.message); }).finally(() => { running--; pump(); });
   }
@@ -201,7 +215,7 @@ const routes = {
     if (body.message_id && !body.text) item = ds.items.find((i) => i.message_id === body.message_id) || results.get(body.message_id)?.item;
     if (!item && body.message_id && !body.text) throw Object.assign(new Error(`message_id ${body.message_id} không có trong dữ liệu`), { code: 404 });
     item ||= toItem({ message_id: body.message_id || `DEMO_${Date.now().toString(36)}`, content: body.text, platform: body.platform || "facebook", post_id: body.post_id, social_user_id: body.social_user_id, conversation_history: body.conversation_history, created_at: body.created_at || new Date().toISOString() }, ds);
-    const r = await analyze(item, track, { models, spam });
+    const r = await analyze(item, track, { models, spam, llmCache });
     save({ result: r, item, source: "manual", stage: "final", received_at: new Date().toISOString() });
     return { ...view(results.get(r.message_id)), detail: r, explain: explain(results.get(r.message_id)) };
   },
@@ -273,7 +287,7 @@ http.createServer(async (req, res) => {
 }).listen(PORT, async () => {
   await loadData();
   // re-queue anything that only has a fast result (e.g. after a restart)
-  if (llmEnabled()) { for (const r of results.values()) if (r.stage === "queued") queue.push(r); queue.sort((a, b) => RANK[a.result.priority] - RANK[b.result.priority]); pump(); }
+  if (llmEnabled()) { for (const r of results.values()) if (r.stage === "queued") queue.push(r); queue.sort(byUrgency); pump(); }
   console.log(`Social Intelligence · ${track.name} · engine: ${llmEnabled() ? `${provider()} · ${model()}` : "fast tier only"}`);
   console.log(`Dashboard: http://localhost:${PORT}`);
   if (process.env.STREAM_AUTOCONNECT !== "false") stream.connect(process.env.STREAM_URL || OFFICIAL_URL);

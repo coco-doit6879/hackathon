@@ -148,6 +148,12 @@ export function route(r, track = {}) {
   return { action: "AUTO_REPLY", action_rule: "AUTO001", action_reason: `độ tin cậy ${r.confidence} ≥ ${threshold}, rủi ro thấp` };
 }
 
+export function llmKey(item) {
+  const g = item.grounding;
+  return JSON.stringify([String(item.text).trim().toLowerCase(), item.conversation_history || "", item.message_type === "reply",
+    g ? [g.status, Boolean(g.superseded?.length), Boolean(g.mismatch)] : null, item.profile?.moderation_note || "", Boolean(item.profile?.is_brand)]);
+}
+
 // ---------- combine ----------
 export async function analyze(item, track, ctx = {}) {
   const t0 = Date.now();
@@ -160,7 +166,22 @@ export async function analyze(item, track, ctx = {}) {
 
   let llm = null, llm_error;
   const useLLM = llmEnabled() && ctx.useLLM !== false && !(ctx.cascade && nb && nb.topic[0]?.p >= ctx.cascade && nb.sentiment[0]?.p >= ctx.cascade && !spam.reasons.length);
-  if (useLLM) { try { llm = await llmTier(item, norm, track, neighbors); } catch (e) { llm_error = e.message; } }
+  let llm_cached = false;
+  if (useLLM) {
+    try {
+      // the live stream repeats the same comments a lot: reuse the model's reading of an identical comment in an
+      // identical situation (thread, reply, schedule status, moderator note) instead of paying 5-15 s again.
+      // Film title and platform are left out of the key on purpose: they do not change what the words mean.
+      const key = ctx.llmCache && llmKey(item);
+      const hit = key && ctx.llmCache.get(key);
+      if (hit) { llm = await hit; llm_cached = true; }
+      else {
+        const p = llmTier(item, norm, track, neighbors);
+        if (key) { ctx.llmCache.set(key, p); p.catch(() => ctx.llmCache.delete(key)); if (ctx.llmCache.size > 20000) ctx.llmCache.delete(ctx.llmCache.keys().next().value); }
+        llm = await p;
+      }
+    } catch (e) { llm_error = e.message; }
+  }
 
   const topicIds = track.topics.map((t) => t.id);
   const nbTopic = nb?.topic[0]?.label, nbSent = nb?.sentiment[0]?.label;
@@ -256,6 +277,7 @@ export async function analyze(item, track, ctx = {}) {
     },
     engine: llm ? "llm+fast" : nb ? "fast" : "rules",
     llm_error,
+    llm_cached,
     latency_ms: Date.now() - t0,
   };
 }

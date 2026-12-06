@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { loadDataset } from "../src/dataset.js";
 import { loadTrack } from "../src/config.js";
 import { trainModels } from "../src/textmodel.js";
-import { analyze, route, SpamTracker } from "../src/analyze.js";
+import { analyze, route, SpamTracker, llmKey } from "../src/analyze.js";
 
 let track, ctx;
 before(async () => {
@@ -86,4 +86,16 @@ test("analysing the same message twice gives the same result (idempotent export)
   const item = { message_id: "SAME1", text: "Lịch phát tập 5 của Mùa nước Vịnh Trăng là khi nào vậy?", platform: "youtube", created_at: "2026-10-01T10:00:00Z" };
   const a = await analyze(item, track, ctx), b = await analyze(item, track, ctx);
   for (const k of ["topic", "sentiment", "priority", "confidence", "action"]) assert.equal(a[k], b[k], k);
+});
+
+test("LLM cache key: same words in the same situation share one model call", () => {
+  const base = { text: "Mình lỡ thanh toán hai lần, xử lý sao ạ?", platform: "facebook", film_id: "FILM001" };
+  // film and platform do not change what the comment means
+  assert.equal(llmKey(base), llmKey({ ...base, platform: "tiktok", film_id: "FILM007", message_id: "X" }));
+  assert.equal(llmKey(base), llmKey({ ...base, text: "  mình lỡ thanh toán hai lần, xử lý sao ạ? " }));
+  // the thread, a reply, the schedule status and a moderator note do
+  assert.notEqual(llmKey(base), llmKey({ ...base, conversation_history: "Tập 3 bị lỗi V502" }));
+  assert.notEqual(llmKey(base), llmKey({ ...base, message_type: "reply" }));
+  assert.notEqual(llmKey(base), llmKey({ ...base, grounding: { status: "answered", superseded: ["SCH0003"] } }));
+  assert.notEqual(llmKey(base), llmKey({ ...base, profile: { moderation_note: "từng spam link" } }));
 });
