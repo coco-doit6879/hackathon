@@ -44,12 +44,24 @@ export async function generate(pre, item, analysis, docs, track, ctx = {}) {
           (ctx.feedback ? `Moderator feedback on the previous draft - apply it: ${ctx.feedback}\n` : "") +
           `Write the reply in ${pre.lang === "vi" ? "Vietnamese" : "the customer's language"}.`,
       });
-      return { ...result, engine: "llm" };
+      return applyPiiPrivacy({ ...result, engine: "llm" }, pre);
     } catch (e) {
-      return { ...mockGenerate(item, analysis, docs, track), engine: "mock", llm_error: e.message };
+      return applyPiiPrivacy({ ...mockGenerate(item, analysis, docs, track), engine: "mock", llm_error: e.message }, pre);
     }
   }
-  return { ...mockGenerate(item, analysis, docs, track), engine: "mock" };
+  return applyPiiPrivacy({ ...mockGenerate(item, analysis, docs, track), engine: "mock" }, pre);
+}
+
+function applyPiiPrivacy(draft, pre) {
+  if (!pre?.has_pii || !draft?.reply) return draft;
+  const notice = "Để bảo vệ thông tin cá nhân (SĐT/email), LumaPlay đã ẩn bình luận của bạn — vui lòng kiểm tra Inbox để được hỗ trợ ngay nhé!";
+  const hasNotice = /ẩn bình luận|bảo vệ thông tin/i.test(draft.reply);
+  return {
+    ...draft,
+    reply: hasNotice ? draft.reply : `${notice} ${draft.reply}`,
+    move_to_private: true,
+    internal_note: `${draft.internal_note ? draft.internal_note + " · " : ""}Phát hiện PII (${pre.pii.join(", ")}) — đã chèn cảnh báo bảo mật`,
+  };
 }
 
 /** Template reply so the pipeline works without an API key. */

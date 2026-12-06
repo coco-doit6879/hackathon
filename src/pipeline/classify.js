@@ -27,9 +27,19 @@ export function classifySchema(track) {
     urgency: z.enum(["low", "medium", "high", "critical"]),
     needs_reply: z.boolean(),
     is_sarcastic: z.boolean(),
+    is_ambiguous: z.boolean().describe("true ONLY if the comment lacks context even after reading the post context and thread"),
     key_entities: z.array(z.string()).describe("plan names, order ids, error codes, features, campaign names mentioned"),
     summary: z.string().describe("one short line in Vietnamese"),
   });
+}
+
+function formatProfile(profile) {
+  if (!profile) return "";
+  const parts = [];
+  if (profile.display_alias) parts.push(`alias=${profile.display_alias}`);
+  if (profile.is_brand_account) parts.push("official_brand_account=true");
+  if (profile.moderation_note) parts.push(`moderation_note=${profile.moderation_note}`);
+  return parts.length ? `User profile: ${parts.join(", ")}\n` : "";
 }
 
 export async function classify(pre, item, track, ctx = {}) {
@@ -44,6 +54,10 @@ export async function classify(pre, item, track, ctx = {}) {
           `You analyse social media comments for the brand "${track.brand.name}" (${track.name}).\n` +
           `Classify into exactly one of these topics:\n${topics}\n\n` +
           `Vietnamese social text often uses teencode, sarcasm ("dịch vụ tuyệt vời ghê, 3 ngày chưa ai trả lời"), and emojis; read the intent, not the surface words.\n` +
+          `Context resolution (CRITICAL):\n` +
+          `- ALWAYS combine the comment with "Post being commented on", "Earlier messages in this thread", and "User profile".\n` +
+          `- Short/deictic comments like "giá sao vậy shop", "cái này xem được chưa", "vẫn bị như hôm qua" are NOT ambiguous if the post context or thread clarifies what they refer to — infer the topic from the combined context and set is_ambiguous=false.\n` +
+          `- Set is_ambiguous=true ONLY when neither the comment nor the post/thread gives enough context to know what the user means; in that case keep needs_reply=true so staff can ask for clarification.\n` +
           `urgency scale (be conservative, most comments are low or medium):\n` +
           `- low: questions, praise, feedback, tagging friends, a problem already solved\n` +
           `- medium: one customer's problem or complaint (an error, lag, crash, slow support)\n` +
@@ -53,16 +67,17 @@ export async function classify(pre, item, track, ctx = {}) {
           (shots ? `\n\nLabeled examples from this brand (follow the same labeling):\n${shots}` : ""),
         user:
           `Platform: ${item.platform || "facebook"}\n` +
-          (item.post_context ? `Post being commented on: ${item.post_context}\n` : "") +
+          formatProfile(item.profile) +
+          `Post being commented on: ${item.post_context || "(none provided)"}\n` +
           (ctx.thread?.length ? `Earlier messages in this thread:\n${ctx.thread.join("\n")}\n` : "") +
           `Comment (PII masked): ${pre.masked}\nNormalized: ${pre.normalized}`,
       });
-      return { ...calibrate(result, pre, track), engine: "llm" };
+      return { ...calibrate(result, pre, track, item, ctx), engine: "llm" };
     } catch (e) {
-      return { ...mockClassify(pre, track), engine: "mock", llm_error: e.message };
+      return { ...mockClassify(pre, track, item), engine: "mock", llm_error: e.message };
     }
   }
-  return { ...mockClassify(pre, track), engine: "mock" };
+  return { ...mockClassify(pre, track, item), engine: "mock" };
 }
 
 /**
@@ -88,23 +103,45 @@ export function fewShot(track, text, perTopic = Number(process.env.FEW_SHOT ?? 2
  * Cross-check the model's urgency against the track's own crisis rules. Smaller local models
  * over-use "critical", which would escalate everything; keep it only when the rules agree.
  */
-function calibrate(result, pre, track) {
-  if (result.urgency !== "critical") return result;
+function calibrate(result, pre, track, item = {}, ctx = {}) {
+  let out = { ...result };
   const t = fold(pre.normalized);
+  const hasContext = Boolean((item.post_context || "").trim() || ctx.thread?.length);
+  const hasConcreteKw = track.topics.some((tp) => (tp.keywords || []).some((k) => has(t, k)));
+
+  // Small 3B models often mis-flag vague contextless comments or drop needs_reply on real questions
+  if (!pre.flags.isSpam && !pre.flags.onlyTags && !pre.flags.emojiOnly && !pre.flags.empty) {
+    if (!hasContext && !hasConcreteKw && (VAGUE_REF.test(t) || t.split(/\s+/).length <= 5)) {
+      out.is_ambiguous = true;
+      out.needs_reply = true;
+      out.topic_confidence = Math.min(out.topic_confidence ?? 0.5, 0.55);
+    } else if (hasContext && out.intent !== "spam" && out.intent !== "tag_friend") {
+      out.is_ambiguous = false;
+      out.needs_reply = true;
+    }
+  }
+
+  if (out.urgency !== "critical") return out;
   const cfg = track.escalation || {};
-  const confirmed = (cfg.keywords || []).some((k) => has(t, k)) || (cfg.topics || []).includes(result.topic);
-  return confirmed ? result : { ...result, urgency: "high", urgency_adjusted: "critical→high (no crisis signal in track rules)" };
+  const confirmed = (cfg.keywords || []).some((k) => has(t, k)) || (cfg.topics || []).includes(out.topic);
+  return confirmed ? out : { ...out, urgency: "high", urgency_adjusted: "critical→high (no crisis signal in track rules)" };
 }
 
+const VAGUE_REF = /\b(cai nay|cai do|nhu hom qua|sao vay|duoc chua|gia sao|bao nhieu vay|the nao)\b/;
+
 /** Keyword heuristic - good enough for an offline demo and as a fallback. */
-export function mockClassify(pre, track) {
+export function mockClassify(pre, track, item = {}) {
   const t = fold(pre.normalized);
+  const postText = fold(item.post_context || "");
   const scores = track.topics.map((tp) => ({
     id: tp.id,
-    score: (tp.keywords || []).reduce((s, k) => s + (has(t, k) ? 1 : 0), 0),
+    score:
+      (tp.keywords || []).reduce((s, k) => s + (has(t, k) ? 2 : 0), 0) +
+      (postText ? (tp.keywords || []).reduce((s, k) => s + (has(postText, k) ? 1 : 0), 0) : 0),
   })).sort((a, b) => b.score - a.score);
   const fallback = track.topics.find((x) => x.fallback)?.id || track.topics.at(-1).id;
   const topic = scores[0].score > 0 ? scores[0].id : fallback;
+  const isAmbiguous = !postText && scores[0].score === 0 && (VAGUE_REF.test(t) || t.split(/\s+/).length <= 5);
 
   const pos = POS.filter((w) => has(t, w)).length;
   const neg = NEG.filter((w) => has(t, w)).length;
@@ -112,11 +149,11 @@ export function mockClassify(pre, track) {
   const score = sarcastic ? -0.6 : Math.max(-1, Math.min(1, (pos - neg * 1.3) / 3));
   const sentiment = sarcastic ? "negative" : pos && neg ? (pos > neg ? "positive" : "mixed") : score > 0.15 ? "positive" : score < -0.15 ? "negative" : "neutral";
   const critical = (track.escalation?.keywords || []).some((k) => has(t, k));
-  const question = /\?|bao nhieu|nhu the nao|lam sao|o dau|khi nao|co .* khong|duoc khong|the nao/.test(t);
+  const question = /\?|bao nhieu|nhu the nao|lam sao|o dau|khi nao|co .* khong|duoc khong|the nao|gia sao|duoc chua/.test(t);
 
   return {
     topic,
-    topic_confidence: scores[0].score > 1 ? 0.8 : scores[0].score === 1 ? 0.6 : 0.35,
+    topic_confidence: scores[0].score >= 3 ? 0.85 : scores[0].score >= 1 ? 0.65 : 0.35,
     secondary_topics: scores.slice(1, 3).filter((s) => s.score > 0).map((s) => s.id),
     sentiment,
     sentiment_score: Number(score.toFixed(2)),
@@ -125,6 +162,7 @@ export function mockClassify(pre, track) {
     urgency: critical ? "critical" : sentiment === "negative" ? (neg > 2 ? "high" : "medium") : "low",
     needs_reply: !(pre.flags.isSpam || pre.flags.empty || pre.flags.emojiOnly),
     is_sarcastic: sarcastic,
+    is_ambiguous: isAmbiguous,
     key_entities: [],
     summary: pre.normalized.slice(0, 90),
   };

@@ -39,6 +39,7 @@ export function route(pre, analysis, draft, issues, track) {
   if (issues.length) reasons.push(...issues);
   if (analysis.sentiment === "negative" && cfg.negative_requires_approval !== false) reasons.push("Cảm xúc tiêu cực");
   if (analysis.is_sarcastic) reasons.push("Có dấu hiệu mỉa mai");
+  if (analysis.is_ambiguous) reasons.push("Ca mơ hồ / thiếu ngữ cảnh — cần nhân viên kiểm tra");
   if ((draft.confidence ?? 0) < (cfg.min_confidence_auto ?? 0.85)) reasons.push(`Độ tin cậy thấp (${(draft.confidence ?? 0).toFixed(2)})`);
   if ((analysis.topic_confidence ?? 0) < 0.6) reasons.push("Phân loại chủ đề chưa chắc");
   const topicCfg = track.topics.find((x) => x.id === analysis.topic);

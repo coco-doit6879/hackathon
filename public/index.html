@@ -860,16 +860,11 @@ function renderDetail(i) {
     ${i.incident_id ? `<div style="margin-top:8px;padding:8px 10px;border-radius:6px;background:rgba(245,158,11,.12)"><span class="badge a-incident">${esc(i.incident_id)}</span> Bình luận này thuộc sự cố chung. Nên dùng thông báo chung ở phía trên.</div>` : ""}
     ${i.input.post_context ? `<div class="muted" style="margin-top:6px">Bài đăng: ${esc(i.input.post_context)}</div>` : ""}
 
-    <div style="margin:12px 0;padding:12px 14px;border-radius:8px;background:rgba(255,255,255,.04);border-left:3px solid #60a5fa">
-      <div style="font-size:15px;line-height:1.5">“${esc(i.input.text)}”</div>
-      ${i.pre.normalized && i.pre.normalized !== i.input.text ? `<div class="muted" style="margin-top:6px;font-size:12px">Đã làm sạch: “${esc(i.pre.normalized)}”</div>` : ""}
-    </div>
-
-    <div class="pipeline" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
-      <div class="step"><b>Chủ đề</b>${esc(topicLabel)}<br><span class="muted">Độ chắc chắn: ${confTopic}%</span></div>
-      <div class="step"><b>Cảm xúc</b><span class="s-${a.sentiment}">${SENT[a.sentiment] || a.sentiment}</span>${a.is_sarcastic ? " · mỉa mai" : ""}<br><span class="muted">Mức độ: ${URG[a.urgency] || a.urgency}</span></div>
-      <div class="step"><b>Kiểm tra nhanh</b>${i.pre.flags.isSpam ? "<span class='warn'>Tin rác (Spam)</span>" : "Bình thường"}<br><span class="muted">Thông tin cá nhân: ${i.pre.pii.length ? "Có (đã ẩn)" : "Không"}</span></div>
-      <div class="step"><b>Hướng xử lý</b>${ACTION[i.decision.action]}<br><span class="muted">${a.needs_reply ? "Cần trả lời" : "Không cần trả lời"}</span></div>
+    <div class="pipeline" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin:12px 0">
+      <div class="step"><b>1 · Câu gốc</b>“${esc(i.input.text)}”</div>
+      <div class="step"><b>2 · Chuẩn hóa & Bảo mật (M1)</b>“${esc(i.pre.normalized)}”<br><span class="muted">${i.pre.flags.isSpam ? "<span class='warn'>Tin rác (Spam)</span> · " : ""}${i.pre.has_pii || i.pre.pii.length ? "<span class='warn'>Đã ẩn PII (" + esc(i.pre.pii.join(", ")) + ")</span>" : "Không có PII"}</span></div>
+      <div class="step"><b>3 · Phân loại (M2 & M3)</b>${esc(topicLabel)} · <span class="s-${a.sentiment}">${SENT[a.sentiment] || a.sentiment}</span><br><span class="muted">Độ tin cậy: ${confTopic}% · ${a.is_ambiguous ? "<span class='warn'>Mơ hồ</span>" : "Rõ ràng"}${a.is_sarcastic ? " · Mỉa mai" : ""}</span></div>
+      <div class="step"><b>4 · Hành động định tuyến (M3)</b>${ACTION[i.decision.action]}<br><span class="muted">Ưu tiên: ${URG[a.urgency] || a.urgency} · ${a.needs_reply ? "Cần trả lời" : "Không cần trả lời"}</span></div>
     </div>
 
     <h3>Thông tin chi tiết</h3>

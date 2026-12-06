@@ -4,7 +4,9 @@
   "description": "AI Social Responder - hackathon framework",
   "scripts": {
     "start": "node src/server.js",
+    "test": "node --test tests/*.test.js",
     "eval": "node src/cli.js",
+    "eval:holdout": "node src/eval-holdout.js",
     "new-track": "node src/new-track.js"
   },
   "keywords": [],

@@ -12,6 +12,8 @@ import { sentimentTrend } from "./trend.js";
 import { parseFile } from "./ingest.js";
 import { incidentStore, syncIncidents, summarize, timeline, personalize, groupOf } from "./incident.js";
 import { startWsClient, wsStatus } from "./ws-client.js";
+import { formatExport, runBatchExport } from "./batch-export.js";
+import { lookupProfile } from "./profiles.js";
 
 const argTrack = process.argv.find((a, i) => process.argv[i - 1] === "--track");
 let track = loadTrack(argTrack || process.env.TRACK || listTracks()[0].id);
@@ -48,6 +50,10 @@ async function startUpload(name, buf) {
 }
 
 async function processOne(raw) {
+  if (!raw.profile && (raw.social_user_id || raw.author)) {
+    const p = lookupProfile(raw.social_user_id || raw.author);
+    if (p) { raw.profile = p; if (!raw.author) raw.author = p.display_alias; }
+  }
   const result = await runPipeline(raw, track, { thread: threadOf(raw) });
   result.input.comment_id = raw.comment_id;
   result.input.thread_id = raw.thread_id;
@@ -117,6 +123,12 @@ const routes = {
     ws: wsStatus(),
   }),
   "GET /api/ws/status": () => wsStatus(),
+  "GET /api/export": ({ query }) => formatExport(store.all(track.id), query.get("format") === "csv" ? "csv" : "json"),
+  "POST /api/batch-export": async ({ body }) => {
+    const items = Array.isArray(body) ? body : (body.items || []);
+    const out = await runBatchExport(items, track);
+    return { total_input: out.total_input, unique_count: out.unique_count, duplicates_removed: out.duplicates_removed, ...out.export_json };
+  },
   "GET /api/trend": ({ query }) => sentimentTrend(store.all(track.id), {
     hours: Math.min(Math.max(Number(query.get("hours")) || 12, 1), 168),
     tzOffset: Number(query.get("tz")) || 0,

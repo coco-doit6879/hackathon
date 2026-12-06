@@ -10,16 +10,18 @@ import { stats } from "./store.js";
 import { llmEnabled, model, provider, llmStatus } from "./llm.js";
 import { scanSpikes } from "./incident.js";
 import { parseFile } from "./ingest.js";
+import { dedupeByMessageId, formatExport } from "./batch-export.js";
 
 const arg = (k) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const track = loadTrack(arg("track") || process.env.TRACK || "1");
 
 // Rows without a timestamp are marked timestamp_missing and spread 17' apart so they don't trigger real incidents
-const items = (arg("input") ? (await parseFile(arg("input"), fs.readFileSync(arg("input")))).items : track.samples).map((r, k, all) => {
+const rawItems = (arg("input") ? (await parseFile(arg("input"), fs.readFileSync(arg("input")))).items : track.samples).map((r, k, all) => {
   const rawTs = r.created_at || r.timestamp || r.time;
   return { ...r, timestamp_missing: !rawTs, created_at: rawTs || new Date(Date.now() - (all.length - k) * 17 * 60_000).toISOString() };
 });
-console.log(`Track: ${track.name} | ${items.length} items | engine: ${llmEnabled() ? `${provider()} · ${model()}` : "mock"}\n`);
+const { unique: items, duplicates_removed } = dedupeByMessageId(rawItems);
+console.log(`Track: ${track.name} | ${items.length} unique items (deduped ${duplicates_removed}) | engine: ${llmEnabled() ? `${provider()} · ${model()}` : "mock"}\n`);
 const status = await llmStatus();
 if (status.provider === "ollama" && !status.ready) console.warn(`⚠ ${status.error || `model ${status.model} not pulled yet`} - results will fall back to mock.\n`);
 
@@ -73,4 +75,10 @@ if (track.incident) {
   console.log(spikes.length ? `\nMass incidents detected: ${spikes.length}` : "\nNo mass incident detected.");
   for (const s of spikes) console.log(`- ${s.label}: ${s.window_count} reports in ${track.incident.window_minutes}' (baseline ${s.baseline}), raised ${s.minutes_to_detect}' after the first report at ${s.detected_at}. Signals: ${s.signals.join(", ")}`);
 }
-if (arg("out")) { fs.writeFileSync(arg("out"), JSON.stringify(results, null, 2)); console.log(`Saved -> ${arg("out")}`); }
+if (arg("out")) {
+  const outPath = arg("out");
+  const isCsv = outPath.toLowerCase().endsWith(".csv") || arg("format") === "csv";
+  const content = isCsv ? formatExport(results, "csv") : JSON.stringify(formatExport(results, "json"), null, 2);
+  fs.writeFileSync(outPath, content, "utf8");
+  console.log(`Saved (${isCsv ? "CSV" : "JSON"} keyed by message_id) -> ${outPath}`);
+}
