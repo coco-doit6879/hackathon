@@ -51,12 +51,34 @@ export function normalize(raw) {
 const DEICTIC = /\b(cai do|cai kia|cai nay thi|vay con|the con|nhu tren|chuyen do|van de do|vu do)\b/;
 // irony backstop (folded text): a praise word next to a typical bad outcome. A small local model misses these
 // ("hay đến mức ngủ ngon trong rạp"), so the pair alone flags the comment for a person and stops an auto-reply.
-const IRONY_PRAISE = /\b(hay (qua|den|that|ghe|lam)|xuat sac|dinh (cao|that)|tuyet voi|xin (that|qua|ghe)|chuan (that|qua|ghe)|cam on|dang (dong )?tien|sang tao|on dinh|logic|song dong|chu dao|nhanh (lam|ghe|that))\b/;
-const IRONY_BAD = /\b(ngu (ngon|gat|quen)|buon ngu|chua mat ngu|ru ngu|mot bieu cam|1 bieu cam|canh nhu (1|mot)|dien do|mat go|doan (truoc|duoc het)|nhu game|game doi dau|kinh mo|xem quang cao|phi tien|tru tien|chua xem duoc|xoay vong|doi tiep|moi (co )?\d+ (ngay|tuan|thang))\b/;
+const IRONY_PRAISE = /\b(hay (qua|den|that|ghe|lam)|xuat sac|dinh (cao|that|cua chop)|tuyet voi|xin (that|qua|ghe)|chuan (that|qua|ghe)|cam on|dang (dong )?tien|sang tao|on dinh|logic|song dong|chu dao|nhanh (lam|ghe|that)|chuyen nghiep|nhiet tinh|than thien|hoan hao|10 diem|muot( ma)?|bat ngo qua)\b/;
+const IRONY_BAD = /\b(ngu (ngon|gat|quen)|buon ngu|chua mat ngu|ru ngu|mot bieu cam|1 bieu cam|canh nhu (1|mot)|dien do|mat go|doan (truoc|duoc het)|nhu game|game doi dau|kinh mo|xem quang cao|phi tien|tru tien|chua xem duoc|xoay vong|doi tiep|moi (co )?\d+ (ngay|tuan|thang)|khong rep|chua (ai )?(them )?rep|khong tra loi|khong hieu|chang hieu|doi lich|sub lech|hien 1 chu|vang ra|dung hinh|loi v502|loi e103|mua lai goi|tru 2 lan|hang xom)\b/;
+const GENUINE_RESOLVED = /\b(da het loi|het loi|xem duoc roi|da tat duoc|da kich hoat|da hoan tien|ngu khong duoc.*am anh|thuc trang dem|cay het|noi da ga|rung minh|nghe (di )?nghe lai|khoc)\b/;
 // chit-chat that never concerns the service (greetings, roll calls, weather, food), unless an issue word is present
 const CHITCHAT = /\b(chao (ca nha|moi nguoi|cac ban)|diem danh|an (trua|toi|sang) (mon )?gi|an gi chua|co mua khong|troi (dang )?(mua|nang|lanh|nong)|good (morning|night)|hello (ca nha|moi nguoi))\b/;
 const ISSUE_WORDS = /\b(loi|tien|thanh toan|goi|tap|app|ung dung|tai khoan|mat khau|giat|lag|ma giam|code|hoan|tru|ban quyen|lich|phat|dang nhap|ho tro)\b/;
-export const ironyPair =(text) => { const f = fold(text); return IRONY_PRAISE.test(f) && IRONY_BAD.test(f); };
+
+export const ironyPair = (text) => {
+  const f = fold(text);
+  if (!IRONY_PRAISE.test(f)) return false;
+  if (GENUINE_RESOLVED.test(f) && !/[🙂🙃🤡🙄]/u.test(text)) return false;
+  if (IRONY_BAD.test(f)) return true;
+  return /[🙂🙃🤡🙄]/u.test(text);
+};
+
+/** Layer 1 Sarcasm Suspicion Gate: praise words paired with contrast, numbers, quotes, sarcastic emoji, or length. */
+export function sarcasmSuspect(text) {
+  const s = String(text || "");
+  const f = fold(s);
+  if (!IRONY_PRAISE.test(f)) return false;
+  if (GENUINE_RESOLVED.test(f) && !/[🙂🙃🤡🙄]/u.test(s)) return false;
+  if (ironyPair(s)) return true;
+  if (/[🙂🙃👏🤡🙄💀]/u.test(s)) return true;
+  if (/["“”'][^"“”']{2,30}["“”']/.test(s)) return true;
+  if (/\b(nhung|ma|den muc|toi muc|chi de|vay ma|the ma|chang|khong thay|chua thay|suot|lai)\b/.test(f)) return true;
+  if (/\b\d+\s*(phut|gio|tieng|ngay|tuan|thang|lan|k|canh|cau|chu|tap)\b/.test(f)) return true;
+  return f.split(/\s+/).filter(Boolean).length >= 12;
+}
 const SPAM_RE = [/kiem tien/, /click (vao )?link/, /nha cai/, /nap dau/, /vay tien/, /tang (like|follow|sub)/, /ban (tai khoan|acc)/, /\.(xyz|top|click|vip)\b/, /khong can the chap/, /uy tin so 1/,
   /viec nhe luong cao/, /mua (follow|like|sub|view|tim)/, /inbox ngay/, /click nhan qua/, /nhan qua (lien tay|mien phi)/, /bam theo doi nhan qua/, /(nhan qua ){2,}/, /\.invalid\b/];
 export class SpamTracker {
@@ -95,12 +117,14 @@ function schemaFor(track) {
   const topics = track.topics.map((t) => t.id);
   return z.object({
     normalized_text: z.string().describe("the comment rewritten in standard Vietnamese: restore diacritics, expand teencode/abbreviations, keep meaning and tone; do not add information"),
-    // the model writes JSON in schema order: read the intent and the irony before picking a sentiment
+    // the model writes JSON in schema order: read literal tone vs actual outcome before deciding sarcasm and sentiment
     intent: z.string().describe("short Vietnamese phrase: what the writer actually means or feels, read past the literal words"),
-    is_sarcastic: z.boolean().describe("true if the literal words praise but the intent is a complaint (mỉa mai)"),
+    literal_tone: z.enum(["praise", "complaint", "neutral"]).describe("surface tone of the literal words"),
+    actual_outcome: z.enum(["good", "bad", "unclear"]).describe("real-world outcome experienced by the viewer/user (errors, waiting, double charge, boredom = bad; enjoyed, moved, problem resolved = good)"),
+    is_sarcastic: z.boolean().describe("true if literal_tone is praise while actual_outcome is bad (mỉa mai)"),
     topic: z.enum(topics),
     secondary_topic: z.enum([...topics, "none"]),
-    sentiment: z.enum(SENTIMENTS).describe("sentiment of the intent, not of the literal words"),
+    sentiment: z.enum(SENTIMENTS).describe("sentiment of the intent, not of the literal words; if is_sarcastic is true this MUST be negative"),
     priority: z.enum(LEVELS),
     confidence: z.number().describe("0..1, how sure you are about topic+sentiment"),
     is_spam: z.boolean(),
@@ -111,7 +135,20 @@ function schemaFor(track) {
   });
 }
 
-async function llmTier(item, norm, track, neighbors) {
+const SARCASM_CONTRASTIVE =
+  `\nSARCASM CHECK (this comment contains praise words with a possible negative twist — check literal_tone vs actual_outcome carefully):\n` +
+  `- SARCASM (literal praise + bad outcome -> is_sarcastic=true, sentiment="negative"):\n` +
+  `  * "Phim hay đến mức mình ngủ ngon lành suốt 2 tiếng trong rạp" -> bad outcome (fell asleep), negative\n` +
+  `  * "Diễn xuất xuất sắc, 10 cảnh như 1, giữ đúng một biểu cảm" -> bad outcome (wooden acting), negative\n` +
+  `  * "Cảm ơn LumaPlay đã trừ tiền em 2 lần nha, quá chu đáo" -> bad outcome (charged twice), negative\n` +
+  `  * "App xịn thật, cứ 5 phút lại xoay vòng một lần" -> bad outcome (buffering), negative\n` +
+  `  * "Chăm sóc khách hàng \\"chuyên nghiệp\\" lắm, thứ 2 tới thứ 6 chưa ai rep 🙂" -> bad outcome (no reply), negative\n` +
+  `- GENUINE PRAISE (good outcome -> is_sarcastic=false, sentiment="positive"):\n` +
+  `  * "Mình xem xong ngủ không được vì phim ám ảnh quá, hay thật sự" -> good outcome (haunting/gripping), positive\n` +
+  `  * "Cảm ơn hỗ trợ nha, mở lại trên điện thoại đã hết lỗi V502 rồi" -> good outcome (issue resolved), positive\n` +
+  `  * "Phim hay tới mức thức trắng đêm cày hết cả 12 tập luôn 🔥" -> good outcome (binge-watched happily), positive`;
+
+async function llmTier(item, norm, track, neighbors, suspect = false) {
   const topics = track.topics.map((t) => `- ${t.id}: ${t.label} (${t.description})`).join("\n");
   const rules = Object.entries(track.priority_rules || {}).map(([k, v]) => `- ${k}: ${v}`).join("\n");
   const shots = neighbors.map((e) => `- "${e.text}" -> topic=${e.expected.topic}, sentiment=${e.expected.sentiment}, priority=${e.expected.priority}`).join("\n");
@@ -124,12 +161,13 @@ async function llmTier(item, norm, track, neighbors) {
       `You analyse social media comments about "${track.brand.name}" for the channel moderation team.\n` +
       `Topics (pick the main one):\n${topics}\n\nPriority levels:\n${rules}\n\n` +
       `Vietnamese social text uses teencode (ko=không, dc=được, j=gì, z=vậy, mk=mình), missing diacritics and emojis. Read the intent, not the literal words.\n` +
-      `Sarcasm (mỉa mai) is common: praise words ("hay", "xuất sắc", "đỉnh", "tuyệt vời", "xịn", "chuẩn", "cảm ơn", "đáng tiền", "sáng tạo") attached to an outcome that is bad for a viewer: falling asleep or being bored, being predictable, one flat expression, looking cheap or broken, paying for nothing, waiting forever, being compared to something bad. That is a complaint: is_sarcastic=true, sentiment negative. ` +
+      `Sarcasm (mỉa mai) is common: praise words ("hay", "xuất sắc", "đỉnh", "tuyệt vời", "xịn", "chuẩn", "cảm ơn", "đáng tiền", "sáng tạo", "chuyên nghiệp", "10 điểm") attached to an outcome that is bad for a viewer: falling asleep or being bored, being predictable, one flat expression, looking cheap or broken, paying for nothing, waiting forever, being compared to something bad. That is a complaint: is_sarcastic=true, sentiment negative. ` +
       `Examples: "Âm thanh sống động thật, nghe tiếng hàng xóm rõ hơn tiếng diễn viên" = negative; "Cốt truyện logic ghê, nhân vật chết 3 lần vẫn sống" = negative; "Hỗ trợ nhanh lắm, mới 2 tuần đã được trả lời" = negative; "dịch vụ tuyệt vời ghê, 3 ngày chưa xem được 🙂" = negative.\n` +
-      `Genuine praise has an outcome that shows the viewer was moved or hooked (cried, goosebumps, binge-watched, could not sleep because it was haunting): "Phim hay tới mức thức trắng đêm cày hết" = positive.\n` +
+      `Genuine praise has an outcome that shows the viewer was moved or hooked (cried, goosebumps, binge-watched, could not sleep because it was haunting, or an issue was fixed): "Phim hay tới mức thức trắng đêm cày hết" = positive.\n` +
       `Use the post being commented on to resolve short comments. If the comment is still unclear, set is_ambiguous=true and keep confidence low instead of guessing.\n` +
       `Spam = ads, scams, link farming, bot repetition -> topic "spam". Unrelated chatter -> topic "off_topic". Both get priority low.\n` +
       `Write normalized_text, priority_reason and ambiguity_reason in Vietnamese (tiếng Việt có dấu), never in English.\n` +
+      (suspect ? SARCASM_CONTRASTIVE + "\n" : "") +
       (shots ? `\nMost similar labeled comments from this brand (follow the same labeling conventions):\n${shots}` : ""),
     user:
       `Platform: ${item.platform}\n` +
@@ -142,6 +180,30 @@ async function llmTier(item, norm, track, neighbors) {
       (p?.moderation_note ? `Moderator note on author: ${p.moderation_note}\n` : "") +
       (item.like_count ? `Likes on comment: ${item.like_count}\n` : "") +
       `Comment: ${norm.pre.masked}\nRule-normalized: ${norm.normalized}`,
+  });
+}
+
+const SARCASM_VERIFY_SCHEMA = z.object({
+  actual_outcome: z.enum(["good", "bad", "unclear"]),
+  is_sarcastic: z.boolean(),
+  confidence: z.number().describe("0..1"),
+  reason: z.string().describe("short Vietnamese explanation"),
+});
+
+/** Layer 3 self-critique: double-check suspected sarcastic comments that pass 1 still marked positive. */
+async function sarcasmVerify(item, norm) {
+  return structured({
+    schema: SARCASM_VERIFY_SCHEMA,
+    effort: "low",
+    maxTokens: 250,
+    system:
+      `Bạn là bộ kiểm tra châm biếm / mỉa mai (sarcasm) cho bình luận tiếng Việt.\n` +
+      `Nhiều câu dùng từ khen bề mặt ("hay", "tuyệt vời", "xuất sắc", "cảm ơn", "xịn", "đỉnh", "chuyên nghiệp", "10 điểm", "sáng tạo") nhưng thực chất chê vì trải nghiệm TỆ: buồn ngủ, chán, dễ đoán, diễn đơ, kỹ xảo giả, lỗi kỹ thuật, xoay vòng, văng app, chờ lâu không ai rep, bị trừ tiền, xem quảng cáo, hoặc dùng emoji 🙂🙃👏🤡.\n` +
+      `Ngược lại, khen THẬT khi trải nghiệm TỐT: xúc động, khóc vì phim hay, thức đêm cày phim, đã hết lỗi sau khi được hỗ trợ, hài lòng.\n` +
+      `Hãy đánh giá actual_outcome dựa trên hệ quả thực tế rồi kết luận is_sarcastic.`,
+    user:
+      (item.post_context ? `Bài đăng: ${item.post_context}\n` : "") +
+      `Bình luận: ${norm.pre.masked}\nChuẩn hoá: ${norm.normalized}`,
   });
 }
 
@@ -165,7 +227,7 @@ export function route(r, track = {}) {
 }
 
 // bump when the prompt or schema changes, so cached readings from the old prompt are not reused
-const LLM_PROMPT_VERSION = 2;
+const LLM_PROMPT_VERSION = 3;
 export function llmKey(item) {
   const g = item.grounding;
   return JSON.stringify([LLM_PROMPT_VERSION, String(item.text).trim().toLowerCase(), item.conversation_history || "", item.message_type === "reply",
@@ -194,15 +256,18 @@ export async function analyze(item, track, ctx = {}) {
   // Not for pointers or replies in a thread (their meaning depends on what came before).
   const memo = m?.memory && !item.conversation_history && !DEICTIC.test(f0) ? m.memory.get(memoryKey(item.text)) : null;
   const memory_hit = memo && memo.message_id !== item.message_id ? memo : null;
+  // Layer 1 Sarcasm Suspicion Gate: never let fast tier shortcut past the LLM on suspected sarcasm.
+  const suspect = sarcasmSuspect(item.text);
   // fast tier very sure (on the holdout: 33/34 right on topic + sentiment + priority at ≥ 0.99), nothing that needs reading
   const g = item.grounding;
   const fastSure = nb && nb.topic[0]?.p >= 0.99 && nb.sentiment[0]?.p >= 0.99 && nb.priority[0]?.label !== "urgent"
-    && !ironyPair(item.text) && !item.conversation_history && !(g && (g.mismatch || g.status === "unknown_episode"));
+    && !ironyPair(item.text) && !suspect && !item.conversation_history && !(g && (g.mismatch || g.status === "unknown_episode"));
   const llm_skipped = rule_final || (memory_hit ? `trùng bình luận đã có nhãn (${memory_hit.message_id})` : fastSure ? "mô hình nhanh chắc ≥ 99%" : null);
 
   let llm = null, llm_error;
-  const useLLM = llmEnabled() && ctx.useLLM !== false && !llm_skipped && !(ctx.cascade && nb && nb.topic[0]?.p >= ctx.cascade && nb.sentiment[0]?.p >= ctx.cascade && !spam.reasons.length);
+  const useLLM = llmEnabled() && ctx.useLLM !== false && !llm_skipped && !(ctx.cascade && nb && nb.topic[0]?.p >= ctx.cascade && nb.sentiment[0]?.p >= ctx.cascade && !spam.reasons.length && !suspect);
   let llm_cached = false;
+  let sarcasm_verified = false;
   if (useLLM) {
     try {
       // the live stream repeats the same comments a lot: reuse the model's reading of an identical comment in an
@@ -212,9 +277,20 @@ export async function analyze(item, track, ctx = {}) {
       const hit = key && ctx.llmCache.get(key);
       if (hit) { llm = await hit; llm_cached = true; }
       else {
-        const p = llmTier(item, norm, track, neighbors);
+        const p = llmTier(item, norm, track, neighbors, suspect);
         if (key) { ctx.llmCache.set(key, p); p.catch(() => ctx.llmCache.delete(key)); if (ctx.llmCache.size > 20000) ctx.llmCache.delete(ctx.llmCache.keys().next().value); }
         llm = await p;
+        // Layer 3 Self-Critique: if a suspected sarcastic comment still came back positive, run a focused 2nd pass
+        if (llm && suspect && !llm.is_sarcastic && !(llm.literal_tone === "praise" && llm.actual_outcome === "bad") && llm.sentiment === "positive") {
+          try {
+            const v = await sarcasmVerify(item, norm);
+            if ((v.is_sarcastic || v.actual_outcome === "bad") && v.confidence >= 0.65) {
+              llm = { ...llm, actual_outcome: "bad", is_sarcastic: true, sentiment: "negative", priority_reason: v.reason || llm.priority_reason };
+              sarcasm_verified = true;
+              if (key) ctx.llmCache.set(key, Promise.resolve(llm));
+            }
+          } catch {}
+        }
       }
     } catch (e) { llm_error = e.message; }
   }
@@ -226,7 +302,8 @@ export async function analyze(item, track, ctx = {}) {
   if (chitchat) { topic = "off_topic"; sentiment = "neutral"; }
   // irony is a complaint whatever label the model gave the literal words
   const irony = ironyPair(`${item.text} ${norm.normalized}`);
-  const is_sarcastic = Boolean(llm?.is_sarcastic) || irony;
+  const llmSarcastic = Boolean(llm?.is_sarcastic) || (llm?.literal_tone === "praise" && llm?.actual_outcome === "bad");
+  const is_sarcastic = llmSarcastic || irony;
   if (is_sarcastic && sentiment === "positive") sentiment = "negative";
   let priority = llm?.priority || nb?.priority[0]?.label || "low";
   if (memory_hit) ({ topic, sentiment, priority } = memory_hit);
@@ -253,6 +330,7 @@ export async function analyze(item, track, ctx = {}) {
   const ironyOverride = is_sarcastic && (llm ? llm.sentiment === "positive" : nbSent === "positive");
   // the model's own reason argues from the literal praise: replace it with what actually decided the label
   if (ironyOverride) reasons.push(`${llm ? "AI" : "mô hình nhanh"} đọc là khen, nhưng lời khen đi cùng một hệ quả xấu: xếp tiêu cực (mỉa mai)`);
+  else if (sarcasm_verified) reasons.push(`Kiểm chứng lượt 2 phát hiện mỉa mai: ${llm?.priority_reason || "kết quả thực tế là trải nghiệm xấu"}`);
   else if (llm?.priority_reason) reasons.push(llm.priority_reason);
   const folded = fold(norm.normalized + " " + item.text);
   const crisis = (track.escalation?.keywords || []).filter((k) => has(folded, k));
@@ -289,7 +367,7 @@ export async function analyze(item, track, ctx = {}) {
   if (needsContext && !is_spam) amb.push(contextTopic ? `câu chỉ tham chiếu tin trước ("cái đó / cái kia"): chủ đề suy từ ngữ cảnh trước đó (${contextTopic.label})` : item.conversation_history ? `câu chỉ tham chiếu tin trước ("cái đó / cái kia"): cần đọc cả luồng` : `câu chỉ tham chiếu tin trước ("cái đó / cái kia") nhưng không có ngữ cảnh: cần hỏi lại`);
   if (llm?.is_ambiguous) amb.push(llm.ambiguity_reason || "AI đánh giá là mơ hồ");
   if (!is_spam && norm.words <= 3 && !crisis.length) amb.push("quá ngắn, thiếu ngữ cảnh");
-  if (is_sarcastic && !is_spam) amb.push(llm?.is_sarcastic ? "có dấu hiệu mỉa mai: lời khen nhưng ý chê" : "có thể mỉa mai: lời khen đi cùng một hệ quả xấu");
+  if (is_sarcastic && !is_spam) amb.push(llmSarcastic ? "có dấu hiệu mỉa mai: lời khen nhưng ý chê" : "có thể mỉa mai: lời khen đi cùng một hệ quả xấu");
   // disagreement only matters when the fast tier is itself confident
   if (item.grounding && !is_spam && (item.grounding.status === "unknown_episode" || item.grounding.mismatch)) amb.push(item.grounding.mismatch ? `nhắc phim khác bài đăng: ${item.grounding.mismatch}` : "không xác định được phim/tập trong catalog: cần hỏi lại (POL010)");
   if (nb && llm && agreeTopic === false && !is_spam && (nb.topic[0]?.p ?? 0) >= 0.6) amb.push(`hai tầng phân loại khác nhau (AI: ${topic}, mô hình nhanh: ${nbTopic})`);
@@ -318,6 +396,8 @@ export async function analyze(item, track, ctx = {}) {
     confidence,
     is_ambiguous: amb.length > 0, ambiguity_reasons: amb,
     is_sarcastic,
+    sarcasm_suspect: suspect,
+    sarcasm_verified,
     tiers: {
       llm: llm ? { topic: llm.topic, sentiment: llm.sentiment, priority: llm.priority, confidence: llm.confidence } : null,
       fast: nb ? { topic: nb.topic.slice(0, 3).map((x) => ({ ...x, p: Number(x.p.toFixed(2)) })), sentiment: nb.sentiment.slice(0, 2).map((x) => ({ ...x, p: Number(x.p.toFixed(2)) })), priority: nb.priority[0]?.label } : null,

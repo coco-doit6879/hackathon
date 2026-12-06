@@ -12,8 +12,9 @@ import { loadTrack } from "./config.js";
 import { loadDataset, splitLabeled, toItem, templateKey } from "./dataset.js";
 import { parseFile } from "./ingest.js";
 import { trainModels } from "./textmodel.js";
-import { analyze, SpamTracker, normalize } from "./analyze.js";
+import { analyze, SpamTracker } from "./analyze.js";
 import { llmEnabled, model, provider, llmStatus } from "./llm.js";
+import { metrics, ablation } from "./eval-engine.js";
 
 const [cmd = "run"] = process.argv.slice(2).filter((a) => !a.startsWith("--") && !process.argv[process.argv.indexOf(a) - 1]?.startsWith("--"));
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -81,35 +82,7 @@ async function run() {
   console.log(`\nWrote ${OUT}/results.csv and results.json (${rows.length} rows)\npriority: ${count("priority")}\nsentiment: ${count("sentiment")}\nspam: ${rows.filter((r) => r.is_spam).length} · ambiguous: ${rows.filter((r) => r.is_ambiguous).length}`);
 }
 
-// ---------- metrics ----------
-function metrics(pairs) { // [[expected, predicted]]
-  const labels = [...new Set(pairs.flat())].filter((x) => x !== undefined && x !== null && x !== "").sort();
-  const per = labels.map((l) => {
-    const tp = pairs.filter(([e, p]) => e === l && p === l).length, fp = pairs.filter(([e, p]) => e !== l && p === l).length, fn = pairs.filter(([e, p]) => e === l && p !== l).length;
-    const prec = tp + fp ? tp / (tp + fp) : 0, rec = tp + fn ? tp / (tp + fn) : 0;
-    return { label: l, support: tp + fn, precision: prec, recall: rec, f1: prec + rec ? (2 * prec * rec) / (prec + rec) : 0 };
-  }).filter((x) => x.support > 0);
-  const confusion = Object.fromEntries(labels.map((e) => [e, Object.fromEntries(labels.map((p) => [p, pairs.filter(([a, b]) => a === e && b === p).length]))]));
-  return { n: pairs.length, accuracy: pairs.filter(([e, p]) => e === p).length / pairs.length, macro_f1: per.reduce((s, x) => s + x.f1, 0) / per.length, per_class: per, confusion };
-}
-
-
-// Original vs normalised text (đề bài: "so sánh bản gốc và bản chuẩn hoá"): the same fast classifier trained and
-// scored on raw comments vs on M1-normalised comments, on the whole holdout and on the "noisy" part of it
-// (teencode, missing diacritics, emoji, stretched letters - anything normalisation changed).
-function ablation(tune, test) {
-  const norm = (it) => ({ ...it, text: normalize(it.text).normalized });
-  const noisy = new Set(test.filter((t) => { const n = normalize(t.text); return n.changes.length || n.no_diacritics; }).map((t) => t.message_id));
-  const out = { noisy: noisy.size, total: test.length, variants: {} };
-  for (const [name, f] of [["original", (x) => x], ["normalized", norm]]) {
-    const m = trainModels(tune.map(f));
-    const score = (list, k) => list.length ? list.filter((t) => m[k].predict(f(t).text)[0]?.label === t.expected[k]).length / list.length : null;
-    const hard = test.filter((t) => noisy.has(t.message_id));
-    out.variants[name] = Object.fromEntries(["topic", "sentiment", "priority"].map((k) => [k, { all: score(test, k), noisy: score(hard, k) }]));
-  }
-  out.examples = test.filter((t) => noisy.has(t.message_id)).slice(0, 8).map((t) => { const n = normalize(t.text); return { message_id: t.message_id, original: t.text, normalized: n.normalized, changes: n.changes }; });
-  return out;
-}
+// metrics() and ablation() are imported from ./eval-engine.js
 async function evaluate() {
   await banner();
   const ds = await loadDataset(DATA);
