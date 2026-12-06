@@ -3,127 +3,238 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LumaPlay · Social Intelligence</title>
+<title>LumaPlay · Phòng theo dõi bình luận</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
+/* "Phòng chiếu": a silver projection screen, indigo-ink type, one celluloid reel that carries the live feed.
+   Amber (marquee bulbs) is reserved for "live" and for the words that decided a label. */
 :root {
-  --bg: #f6f7f9; --panel: #fff; --line: #e3e6ea; --text: #1d2330; --muted: #6b7380; --accent: #2b6de0;
-  --c-neg: #ec4647; --c-mix: #f2a600; --c-neu: #9a9a9a; --c-pos: #257de0;
-  --p-urgent: #c62828; --p-high: #e8590c; --p-medium: #c99700; --p-low: #8a929c;
+  --screen: #f2f3f7; --panel: #ffffff; --line: #dde0e9; --ink: #1b1e33; --ink-2: #4a4f6a; --muted: #7a809a;
+  --reel: #23263f; --reel-2: #2e3252; --reel-text: #e9eaf3; --amber: #f5b83d;
+  --c-neg: #d93f5b; --c-mix: #c8901a; --c-neu: #9097ae; --c-pos: #1f9d6b;
+  --p-urgent: #e5484d; --p-high: #f27b2a; --p-medium: #d4a20b; --p-low: #9097ae;
+  --accent: #3b46c4;
+  --bg: var(--screen); --text: var(--ink);
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #14171c; --panel: #1c2027; --line: #2c323b; --text: #e6e9ee; --muted: #98a0ab; --accent: #5a93f0;
-    --c-neg: #d63d40; --c-mix: #d28e05; --c-neu: #7a7a7a; --c-pos: #338ced; --p-urgent: #ef5350; --p-high: #ff8a3d; --p-medium: #e0b400; --p-low: #7d8590; }
+  :root { --screen: #14162a; --panel: #1b1e35; --line: #2c3050; --ink: #e8e9f4; --ink-2: #b9bcd3; --muted: #8b90ad;
+    --reel: #0d0f1f; --reel-2: #1a1d35; --accent: #8c95ff; }
 }
 * { box-sizing: border-box; }
-body { margin: 0; font: 14px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
-header h1 { font-size: 16px; margin: 0 8px 0 0; }
-.spacer { flex: 1; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; font: 15px/1.5 "Be Vietnam Pro", system-ui, "Segoe UI", sans-serif; background: var(--screen); color: var(--ink); font-feature-settings: "tnum" 0; }
 button, input, textarea, select { font: inherit; color: inherit; }
-button { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button:disabled { opacity: .5; cursor: wait; }
-input, textarea, select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
-.badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); white-space: nowrap; }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
-.dot.on { background: #2e9e5b; box-shadow: 0 0 0 3px color-mix(in srgb, #2e9e5b 25%, transparent); }
-.dot.warn { background: var(--p-medium); }
-.wrap { padding: 16px 20px; display: grid; gap: 14px; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; min-width: 0; }
-.card > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
-#alerts { display: grid; gap: 8px; margin-bottom: 10px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button { border: 1px solid var(--line); background: var(--panel); border-radius: 7px; padding: 7px 13px; cursor: pointer; font-weight: 500; font-size: 14px; }
+button:hover { border-color: var(--ink-2); }
+button.primary, #briefBtn, #go { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+button:disabled { opacity: .55; cursor: wait; }
+input, textarea, select { background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 8px 11px; font-size: 14px; }
+a { color: var(--accent); }
+
+/* ---------- header ---------- */
+header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 28px; background: var(--panel); border-bottom: 1px solid var(--line); }
+header h1 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -.02em; line-height: 1; }
+header h1 span { font-weight: 500; color: var(--muted); letter-spacing: 0; font-size: 15px; margin-left: 8px; }
+.status { display: flex; gap: 18px; font-size: 13px; color: var(--ink-2); flex-wrap: wrap; }
+.status > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.spacer { flex: 1; }
+.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-left: auto; }
+.actions .group { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.actions .group > * { border: 0; border-radius: 0; border-right: 1px solid var(--line); background: var(--panel); }
+.actions .group > *:last-child { border-right: 0; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; flex: none; }
+.dot.on { background: var(--amber); box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 30%, transparent); }
+.dot.warn { background: var(--p-high); }
+
+/* ---------- the reel: live feed as a strip of film ---------- */
+#reel { background: var(--reel); color: var(--reel-text); position: relative; padding: 0 0 0 150px; overflow: hidden; }
+#reel::before, #reel::after { /* sprocket holes */
+  content: ""; position: absolute; left: 0; right: 0; height: 10px;
+  background: radial-gradient(circle at 9px 5px, var(--screen) 0 2.6px, transparent 3px) 0 0 / 18px 10px repeat-x; opacity: .9; z-index: 2; }
+#reel::before { top: 3px; } #reel::after { bottom: 3px; }
+.reel-label { position: absolute; left: 0; top: 0; bottom: 0; width: 150px; padding: 22px 20px; display: flex; flex-direction: column; justify-content: center; gap: 4px; background: var(--reel); z-index: 1; border-right: 1px solid var(--reel-2); }
+.reel-label b { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.reel-label small { color: #a6a9c4; font-size: 12px; line-height: 1.35; }
+.frames { display: flex; gap: 10px; padding: 20px 14px; min-height: 132px; mask-image: linear-gradient(90deg, #000 85%, transparent); }
+.frame { flex: none; width: 236px; background: var(--reel-2); border-radius: 5px; padding: 10px 12px 9px; cursor: pointer; border-top: 3px solid var(--pc, var(--p-low)); display: flex; flex-direction: column; gap: 6px; }
+.frame:hover { background: #393e63; }
+.frame p { margin: 0; font-size: 13.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.frame footer { display: flex; gap: 8px; font-size: 11.5px; color: #a6a9c4; white-space: nowrap; overflow: hidden; }
+.frame footer .t { color: var(--reel-text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.frame.enter { animation: roll .45s cubic-bezier(.2, .8, .2, 1); }
+@keyframes roll { from { transform: translateX(-60px); opacity: 0; } to { transform: none; opacity: 1; } }
+.reel-empty { color: #a6a9c4; font-size: 14px; align-self: center; padding-left: 6px; }
+@media (prefers-reduced-motion: reduce) { .frame.enter { animation: none; } }
+
+/* ---------- page ---------- */
+.wrap { padding: 22px 28px 40px; display: grid; gap: 22px; max-width: 1600px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; min-width: 0; }
+.card > h2, h2.sec { font-size: 16px; font-weight: 700; margin: 0 0 12px; display: flex; gap: 10px; align-items: baseline; letter-spacing: -.005em; }
+h2 .muted, .card > h2 .muted { font-weight: 400; font-size: 13px; }
+.muted { color: var(--muted); }
+.empty { color: var(--muted); text-align: center; padding: 34px 10px; }
+
+/* alerts: marquee rows directly under the reel */
+#alerts { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
 #alerts:empty { display: none; }
-.alert { border-left: 4px solid var(--p-high); padding: 8px 12px; cursor: pointer; }
-.alert.critical { border-left-color: var(--p-urgent); }
-.alert b { margin-right: 6px; }
-.alert small { color: var(--muted, #888); }
-.ground { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: rgba(80, 140, 255, .08); }
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-.kpi b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
-.kpi span { color: var(--muted); font-size: 12px; }
-.grid2 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 14px; }
-.grid-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
-@media (max-width: 1000px) { .grid2, .grid-main { grid-template-columns: 1fr; } }
+.alert { display: grid; grid-template-columns: 14px 1fr; gap: 12px; padding: 11px 16px; cursor: pointer; border-bottom: 1px solid var(--line); background: var(--panel); }
+.alert:last-child { border-bottom: 0; }
+.alert:hover { background: color-mix(in srgb, var(--screen) 60%, var(--panel)); }
+.alert::before { content: ""; width: 10px; height: 10px; margin-top: 6px; border-radius: 50%; background: var(--p-high); }
+.alert.critical::before { background: var(--p-urgent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--p-urgent) 22%, transparent); }
+.alert b { margin-right: 0; }
+.alert small { color: var(--muted); display: block; }
+.alert.card { border-radius: 0; border-width: 0 0 1px; padding: 11px 16px; }
+
+/* brief + scoreboard */
+.top { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(250px, .75fr); gap: 22px; align-items: start; }
+#briefCard { margin: 0 !important; }
+.brief-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+.brief-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
+#brief { font-size: 15px; }
+#brief .headline { font-size: 25px; line-height: 1.25; font-weight: 800; letter-spacing: -.02em; margin: 10px 0 14px; max-width: 34em; text-wrap: balance; }
+.bpoint { display: grid; grid-template-columns: 14px 1fr; gap: 10px; align-items: baseline; margin: 7px 0; max-width: 62em; }
+.bpoint.act { grid-template-columns: 96px 1fr; }
+.bpoint.act b { font-weight: 600; color: var(--ink-2); }
+.sev { width: 9px; height: 9px; border-radius: 50%; display: inline-block; transform: translateY(-1px); }
+.sev.critical { background: var(--p-urgent); } .sev.warning { background: var(--p-high); } .sev.info { background: var(--c-neu); }
+.mid { font-size: 11.5px; padding: 1px 7px; border-radius: 4px; background: var(--screen); border: 1px solid var(--line); cursor: pointer; margin-left: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mid:hover { border-color: var(--accent); color: var(--accent); }
+.subhead { font-weight: 700; font-size: 14px; margin: 16px 0 4px; }
+
+.kpis { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 20px; display: block; }
+.kpi { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.kpi:last-child { border-bottom: 0; }
+.kpi span { color: var(--ink-2); font-size: 14px; }
+.kpi b { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.kpi.lead b { font-size: 34px; font-weight: 800; }
+
+/* main working area */
+.grid-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+#detail { position: sticky; top: 14px; max-height: calc(100vh - 28px); overflow: auto; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 22px; align-items: start; }
+@media (max-width: 1100px) { .grid2, .grid-main, .top { grid-template-columns: 1fr; } #detail { position: static; max-height: none; } }
+@media (max-width: 640px) { header, .wrap { padding-left: 14px; padding-right: 14px; } #reel { padding-left: 0; } .reel-label { display: none; } .bpoint.act { grid-template-columns: 1fr; } }
+
 textarea { width: 100%; resize: vertical; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
-.tabs button.on { border-color: var(--accent); color: var(--accent); }
-.list { display: flex; flex-direction: column; gap: 6px; max-height: 70vh; overflow: auto; }
-.msg { border: 1px solid var(--line); border-left: 4px solid var(--p-low); border-radius: 10px; padding: 8px 10px; cursor: pointer; }
-.msg.sel { box-shadow: 0 0 0 2px var(--accent) inset; }
-.msg .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.tabs { display: flex; gap: 2px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
+.tabs button { border: 0; background: none; padding: 7px 12px; border-radius: 6px; color: var(--ink-2); }
+.tabs button.on { background: var(--ink); color: var(--panel); }
+.tabs input { margin-left: auto; }
+.list { display: flex; flex-direction: column; max-height: 78vh; overflow: auto; margin: 0 -20px -18px; border-top: 1px solid var(--line); }
+.msg { padding: 12px 20px 11px 17px; cursor: pointer; border-bottom: 1px solid var(--line); border-left: 3px solid var(--pc, var(--p-low)); }
+.msg:hover { background: color-mix(in srgb, var(--screen) 55%, var(--panel)); }
+.msg.sel { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+.msg > div:first-child { font-size: 14.5px; }
+.msg .meta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 5px; font-size: 12.5px; color: var(--muted); align-items: center; }
+.list > .muted { padding: 10px 20px; }
 .p-urgent { --pc: var(--p-urgent); } .p-high { --pc: var(--p-high); } .p-medium { --pc: var(--p-medium); } .p-low { --pc: var(--p-low); }
-.msg[class*="p-"] { border-left-color: var(--pc); }
+.badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 4px; font-size: 12.5px; border: 1px solid var(--line); white-space: nowrap; }
 .pbadge { background: var(--pc); color: #fff; border-color: var(--pc); font-weight: 600; }
+.meta .pbadge { padding: 0 7px; }
 .s-positive { color: var(--c-pos); } .s-negative { color: var(--c-neg); } .s-mixed { color: var(--c-mix); } .s-neutral { color: var(--c-neu); }
-.conf { display: inline-block; width: 48px; height: 6px; border-radius: 3px; background: var(--line); vertical-align: middle; overflow: hidden; }
-.conf i { display: block; height: 100%; background: var(--accent); }
-.amb { color: var(--p-medium); }
-.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
-.cmp div { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
-.cmp small, .lbl { color: var(--muted); font-size: 12px; display: block; margin-bottom: 2px; }
-.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.conf { display: inline-block; width: 44px; height: 5px; border-radius: 3px; background: var(--line); vertical-align: middle; overflow: hidden; }
+.conf i { display: block; height: 100%; background: var(--ink-2); }
+.amb { color: #b7791f; }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.cmp > div { background: var(--screen); border-radius: 7px; padding: 10px 12px; font-size: 15px; }
+.cmp small, .lbl { color: var(--muted); font-size: 12.5px; display: block; margin-bottom: 3px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; align-items: center; }
+#detail h2 { font-size: 15px; flex-wrap: wrap; }
+#detail > div > div, #tryOut > div > div { margin-top: 8px; }
+.ground { margin-top: 10px; padding: 10px 12px; border-radius: 7px; background: color-mix(in srgb, var(--accent) 7%, var(--panel)); border-left: 3px solid var(--accent); }
 ul.reasons { margin: 4px 0 0 18px; padding: 0; }
-table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
-th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+th { font-weight: 600; color: var(--ink-2); font-size: 12.5px; }
 th:first-child, td:first-child { text-align: left; }
 td.heat { color: #fff; font-weight: 600; text-align: center; }
-.muted { color: var(--muted); }
-.empty { color: var(--muted); text-align: center; padding: 30px 10px; }
-.tiers { font-size: 12px; color: var(--muted); margin-top: 8px; }
-.bars { display: flex; align-items: flex-end; gap: 3px; height: 120px; padding-top: 6px; }
+tr[data-topic]:hover td:first-child { color: var(--accent); }
+.tiers { font-size: 12.5px; color: var(--muted); margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 130px; padding-top: 6px; }
 .bars .col { flex: 1; display: flex; flex-direction: column-reverse; min-width: 6px; gap: 1px; }
 .bars .col i { display: block; border-radius: 2px 2px 0 0; }
-.axis { display: flex; gap: 3px; font-size: 10px; color: var(--muted); }
+.axis { display: flex; gap: 3px; font-size: 11px; color: var(--muted); }
 .axis span { flex: 1; text-align: center; min-width: 6px; overflow: hidden; }
-.bpoint { display: flex; gap: 8px; align-items: baseline; margin: 5px 0; }
-.sev { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; }
-.sev.critical { background: var(--p-urgent); } .sev.warning { background: var(--p-high); } .sev.info { background: #5b8def; }
-.mid { font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--line, #ddd); cursor: pointer; margin-left: 4px; white-space: nowrap; }
-.mid:hover { background: rgba(80, 140, 255, .12); }
+#tryCard .chips button { font-size: 13px; padding: 5px 10px; }
 .drop.over { outline: 2px dashed var(--accent); }
 </style>
 </head>
 <body>
 <header>
-  <h1>LumaPlay · Social Intelligence</h1>
-  <span class="badge" id="engine"></span>
-  <span class="badge" id="streamBadge"><span class="dot"></span><span>Luồng</span></span>
-  <span class="badge" id="queueBadge"></span>
+  <h1>LumaPlay<span>Phòng theo dõi bình luận</span></h1>
+  <div class="status">
+    <span id="streamBadge"><span class="dot"></span>Luồng</span>
+    <span id="queueBadge"></span>
+    <span id="engine"></span>
+  </div>
   <span class="spacer"></span>
-  <button id="streamBtn">Kết nối luồng</button>
-  <select id="replayRate" title="Tốc độ phát lại (bản tin / giây)"><option value="10">×10/s</option><option value="30" selected>×30/s</option><option value="80">×80/s</option></select>
-  <button id="replayBtn" title="Phát lại luồng BTC đã ghi, nhanh, qua đúng đường xử lý của luồng thật">⏩ Phát lại luồng</button>
-  <button id="batchBtn" title="Phân tích toàn bộ Social_Messages trong bộ dữ liệu">▶ Chạy lô dữ liệu</button>
-  <button id="uploadBtn">📄 Tải file</button><input type="file" id="file" accept=".csv,.xlsx,.json" hidden>
-  <a href="/api/export.csv"><button>⬇ Xuất CSV</button></a>
+  <div class="actions">
+    <div class="group">
+      <button id="streamBtn">Kết nối luồng</button>
+      <select id="replayRate" title="Tốc độ phát lại (bản tin mỗi giây)"><option value="10">10 tin/giây</option><option value="30" selected>30 tin/giây</option><option value="80">80 tin/giây</option></select>
+      <button id="replayBtn" title="Phát lại luồng BTC đã ghi qua đúng đường xử lý của luồng thật">Phát lại luồng</button>
+    </div>
+    <div class="group">
+      <button id="batchBtn" title="Phân tích toàn bộ Social_Messages trong bộ dữ liệu">Chạy lô dữ liệu</button>
+      <button id="uploadBtn">Tải file lên</button>
+    </div>
+    <input type="file" id="file" accept=".csv,.xlsx,.json" hidden>
+    <a href="/api/export.csv"><button>Xuất CSV</button></a>
+  </div>
 </header>
+
+<section id="reel" aria-label="Bình luận mới nhất">
+  <div class="reel-label"><b><span class="dot" id="reelDot"></span>Đang chiếu</b><small id="reelMeta">bình luận mới nhất từ luồng</small></div>
+  <div class="frames" id="frames"><div class="reel-empty">Chưa có bình luận. Kết nối luồng hoặc phát lại luồng đã ghi.</div></div>
+</section>
 
 <div class="wrap">
   <section id="alerts"></section>
-  <section class="card" id="briefCard" style="margin-bottom:10px">
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <h2 style="margin:0">Bản tin tình hình</h2>
-      <span class="muted" id="briefMeta" style="font-size:12px"></span>
-      <span class="spacer" style="flex:1"></span>
-      <select id="briefHours"><option value="3">3 giờ qua</option><option value="6" selected>6 giờ qua</option><option value="24">24 giờ qua</option></select>
-      <button id="briefBtn">✨ Tóm tắt</button>
+
+  <section class="top">
+    <div class="card" id="briefCard">
+      <div class="brief-head">
+        <h2>Bản tin tình hình</h2>
+        <span class="muted" id="briefMeta" style="font-size:13px"></span>
+        <span class="spacer"></span>
+        <select id="briefHours"><option value="3">3 giờ qua</option><option value="6" selected>6 giờ qua</option><option value="24">24 giờ qua</option></select>
+        <button id="briefBtn">Viết bản tin</button>
+      </div>
+      <div id="brief" class="muted">AI đọc mọi bình luận trong khoảng thời gian đã chọn và viết bản tin cho trưởng nhóm. Mỗi ý dẫn message_id làm bằng chứng.</div>
     </div>
-    <div id="brief" class="muted" style="font-size:13px;margin-top:6px">AI đọc toàn bộ bình luận trong khoảng thời gian đã chọn và viết bản tin cho trưởng nhóm; mọi ý đều dẫn message_id làm bằng chứng.</div>
+    <section class="kpis" id="kpis"></section>
   </section>
-  <section class="kpis" id="kpis"></section>
+
+  <section class="grid-main">
+    <div class="card">
+      <div class="tabs" id="tabs">
+        <button data-v="priority" class="on">Cần xử lý trước</button>
+        <button data-v="ambiguous">Ca mơ hồ</button>
+        <button data-v="spam">Spam, không liên quan</button>
+        <button data-v="all">Mới nhất</button>
+        <input id="q" placeholder="Tìm nội dung, phim, message_id" style="flex:1;min-width:150px;max-width:260px">
+      </div>
+      <div class="list" id="list"><div class="empty">Chưa có bình luận. Kết nối luồng hoặc chạy lô dữ liệu.</div></div>
+    </div>
+    <div class="card" id="detail"><div class="empty">Chọn một bình luận để xem câu gốc cạnh câu chuẩn hoá, vì sao được xếp ưu tiên, và nên xử lý thế nào.</div></div>
+  </section>
 
   <section class="grid2">
     <div class="card drop" id="tryCard">
-      <h2>Phân tích nhanh <span class="muted" style="text-transform:none;letter-spacing:0">nhập câu bất kỳ, hoặc một message_id</span></h2>
-      <textarea id="text" rows="3" placeholder="VD: Co ma giam gia nao hong admin oiiii 😍"></textarea>
+      <h2>Thử một bình luận <span class="muted">gõ câu bất kỳ, hoặc nhập message_id có trong dữ liệu</span></h2>
+      <textarea id="text" rows="3" placeholder="Co ma giam gia nao hong admin oiiii 😍"></textarea>
       <div class="row" style="margin-top:8px">
-        <input id="history" placeholder="Ngữ cảnh trước đó (tuỳ chọn)" style="flex:2;min-width:180px">
-        <input id="mid" placeholder="message_id (tuỳ chọn)" style="flex:1;min-width:120px">
+        <input id="history" placeholder="Tin trước đó trong luồng (nếu có)" style="flex:2;min-width:180px">
+        <input id="mid" placeholder="message_id" style="flex:1;min-width:120px">
         <button class="primary" id="go">Phân tích</button>
       </div>
-      <div class="chips" style="margin-top:8px">
-        <span class="muted">Thử:</span>
+      <div class="chips" style="margin-top:10px">
+        <span class="muted">Ca mẫu:</span>
         <button data-try="Co ma giam gia nao hong admin oiiii 😍">Viết tắt, không dấu</button>
         <button data-try="Cái đó thì sao nhỉ?" data-hist="Trước đó: Mình bị trừ tiền hai lần khi đăng ký xem phim trên laptop.">Thiếu ngữ cảnh</button>
         <button data-try="Nhận quà liền tay 🎁 inbox ngay ngay ngay!!!">Spam</button>
@@ -132,28 +243,14 @@ td.heat { color: #fff; font-weight: 600; text-align: center; }
       <div id="tryOut"></div>
     </div>
     <div class="card">
-      <h2>Chủ đề × cảm xúc</h2>
+      <h2>Chủ đề và cảm xúc <span class="muted">bấm một dòng để lọc</span></h2>
       <div id="matrix"></div>
     </div>
   </section>
 
-  <section class="grid-main">
-    <div class="card">
-      <div class="tabs" id="tabs">
-        <button data-v="priority" class="on">Cần xử lý trước</button>
-        <button data-v="ambiguous">Ca mơ hồ</button>
-        <button data-v="spam">Spam / không liên quan</button>
-        <button data-v="all">Mới nhất</button>
-        <input id="q" placeholder="Tìm nội dung / message_id" style="flex:1;min-width:140px">
-      </div>
-      <div class="list" id="list"><div class="empty">Chưa có bình luận. Bấm "Kết nối luồng" hoặc "Chạy lô dữ liệu".</div></div>
-    </div>
-    <div class="card" id="detail"><div class="empty">Chọn một bình luận để xem câu gốc, câu chuẩn hoá, lý do ưu tiên và độ tin cậy.</div></div>
-  </section>
-
   <section class="grid2">
-    <div class="card"><h2>Cảm xúc theo giờ <span class="muted" style="text-transform:none;letter-spacing:0">(theo giờ đăng của dữ liệu)</span></h2><div id="trend"></div></div>
-    <div class="card"><h2>Đánh giá trên tập giữ riêng</h2><div id="eval"></div></div>
+    <div class="card"><h2>Cảm xúc theo giờ <span class="muted">theo giờ đăng trong dữ liệu</span></h2><div id="trend"></div></div>
+    <div class="card"><h2>Độ chính xác <span class="muted">trên câu chưa dùng để tinh chỉnh</span></h2><div id="eval"></div></div>
   </section>
 </div>
 
@@ -228,30 +325,29 @@ async function refresh() {
     const s2 = rp.stream || {};
     $("#streamBadge").innerHTML = `<span class="dot ${rp.state === "running" ? "on" : ""}"></span>Phát lại ×${rp.rate}/s: ${rp.sent}/${rp.total}${s2.duplicates ? ` · trùng ${s2.duplicates}` : ""}${s2.retries ? ` · gửi lại ${s2.retries}` : ""}${s2.gaps ? ` · thiếu ${s2.gaps}` : ""}${rp.state === "done" ? " · xong" : ""}`;
   }
-  $("#replayBtn").textContent = rp.state === "running" ? "⏹ Dừng phát lại" : "⏩ Phát lại luồng";
+  $("#replayBtn").textContent = rp.state === "running" ? "Dừng phát lại" : "Phát lại luồng";
   const q = state.queue;
   $("#queueBadge").textContent = state.engine.mode === "llm" ? `AI đang xử lý: ${q.running} · chờ ${q.waiting}${q.by_priority.urgent ? ` (${q.by_priority.urgent} khẩn)` : ""}` : `${q.fast} câu đã phân tích`;
   const s = state.summary;
-  const tile = (v, l, title = "") => `<div class="card kpi" title="${esc(title)}"><b>${v}</b><span>${l}</span></div>`;
+  const tile = (v, l, title = "", cls = "") => `<div class="kpi ${cls}" title="${esc(title)}"><span>${l}</span><b>${v}</b></div>`;
   $("#kpis").innerHTML = [
-    tile(s.total, "bình luận đã phân tích"),
-    tile(`<span style="color:var(--p-urgent)">${s.by_priority.urgent || 0}</span> / <span style="color:var(--p-high)">${s.by_priority.high || 0}</span>`, "khẩn cấp / cao"),
-    tile(s.ambiguous, "ca mơ hồ cần người xem"),
-    tile(`${s.spam} / ${s.off_topic}`, "spam / không liên quan"),
-    tile(s.avg_confidence == null ? "–" : `${Math.round(s.avg_confidence * 100)}%`, "độ tin cậy trung bình"),
-    tile(state.eval ? pct(Object.values(state.eval.variants).at(-1).topic) : "–", "chủ đề đúng (tập giữ riêng)", "npm run eval"),
+    tile(s.total.toLocaleString("vi-VN"), "Bình luận đã phân tích", "", "lead"),
+    tile(`<span style="color:var(--p-urgent)">${s.by_priority.urgent || 0}</span> / <span style="color:var(--p-high)">${s.by_priority.high || 0}</span>`, "Khẩn cấp / cao"),
+    tile(s.ambiguous, "Ca mơ hồ cần người xem"),
+    tile(`${s.spam} / ${s.off_topic}`, "Spam / không liên quan"),
+    tile(s.avg_confidence == null ? "–" : `${Math.round(s.avg_confidence * 100)}%`, "Độ tin cậy trung bình"),
+    tile(state.eval ? pct(Object.values(state.eval.variants).at(-1).topic) : "–", "Chủ đề đúng trên tập giữ riêng", "npm run eval"),
   ].join("");
   renderMatrix(s.matrix); renderEval(state.eval); renderAlerts(state.alerts || []);
 }
 
 function renderAlerts(list) {
   const t = (v) => new Date(v).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
-  const kv = (o) => Object.entries(o || {}).map(([k, v]) => `${esc(k)} ×${v}`).join(", ");
-  $("#alerts").innerHTML = list.slice(0, 4).map((a) => `<div class="card alert ${a.level}" data-q="${esc(a.film_id || "")}" data-topic="${a.kind === "topic" ? esc(a.topic) : ""}" title="Bấm để lọc các bình luận liên quan">
-    <b>${a.level === "critical" ? "🔴 Sự cố" : "🟠 Điểm nóng"}</b>
-    ${a.kind === "film" ? `Phim <b>${esc(a.film_title || a.film_id)}</b>: ${a.count} phàn nàn trong ${a.window_min / 60}h (${kv(a.topics)})` : `<b>${esc(a.label)}</b>: ${a.count} phàn nàn trong ${a.window_min / 60}h, gấp ${a.ratio ?? "∞"} lần mức thường (${a.baseline})`}
-    ${Object.keys(a.codes || {}).length ? ` · mã lỗi ${kv(a.codes)}` : ""} · ${kv(a.platforms)}
-    <br><small>${t(a.since)} → ${t(a.until)} · VD: "${esc(a.sample.at(-1) || "")}"</small></div>`).join("");
+  const kv = (o) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(topicLabel[k] || k)} ${v}`).join(", ");
+  $("#alerts").innerHTML = list.slice(0, 4).map((a) => `<div class="alert ${a.level}" data-q="${esc(a.film_id || "")}" data-topic="${a.kind === "topic" ? esc(a.topic) : ""}" title="Bấm để lọc các bình luận liên quan">
+    <div><b>${a.level === "critical" ? "Sự cố." : "Điểm nóng."}</b>
+    ${a.kind === "film" ? ` Phim <b>${esc(a.film_title || a.film_id)}</b>: ${a.count} phàn nàn trong ${a.window_min / 60} giờ (${kv(a.topics)})` : ` <b>${esc(a.label)}</b>: ${a.count} phàn nàn trong ${a.window_min / 60} giờ${a.ratio ? `, gấp ${a.ratio} lần mức thường` : ", mức thường gần như bằng 0"}`}${Object.keys(a.codes || {}).length ? `, mã lỗi ${Object.keys(a.codes).join(", ")}` : ""}
+    <small>${t(a.since)} đến ${t(a.until)}. Ví dụ: “${esc(a.sample.at(-1) || "")}”</small></div></div>`).join("");
 }
 $("#alerts").onclick = (e) => {
   const a = e.target.closest(".alert"); if (!a) return;
@@ -286,6 +382,24 @@ async function loadList() {
       <div class="meta"><span class="badge pbadge p-${r.priority}">${PRIO[r.priority]}</span><span>${esc(r.topic_label)}</span><span class="s-${r.sentiment}">${SENT[r.sentiment]}</span><span>${confBar(r.confidence)}</span>${r.is_ambiguous ? '<span class="amb">⚠ mơ hồ</span>' : ""}${r.is_spam ? "<span>spam</span>" : ""}${r.stage === "queued" ? '<span title="Đã xếp loại bằng mô hình nhanh, đang chờ AI">⏳ chờ AI</span>' : ""}<span>${esc(r.platform)} · ${esc(r.message_id)}</span></div>
     </div>`).join("") + (total > items.length ? `<div class="muted">… và ${total - items.length} bình luận khác</div>` : "") : '<div class="empty">Không có bình luận nào.</div>');
 }
+
+// ---------- the reel: newest comments as frames of film; new frames roll in from the left ----------
+const onReel = new Set();
+async function loadReel() {
+  const { items, total } = await api("/api/items?view=all&limit=18");
+  const live = state && (state.stream.state === "connected" || state.replay?.state === "running");
+  $("#reelDot").className = `dot ${live ? "on" : ""}`;
+  $("#reelMeta").textContent = state?.replay?.state === "running" ? `phát lại ${state.replay.rate} tin/giây` : live ? "trực tiếp từ luồng BTC" : `${total.toLocaleString("vi-VN")} bình luận đã nhận`;
+  if (!items.length) return;
+  const first = !onReel.size;
+  const when = (v) => v ? new Date(v).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "";
+  $("#frames").innerHTML = items.map((r) => `<div class="frame p-${r.priority} ${!first && !onReel.has(r.message_id) ? "enter" : ""}" data-id="${esc(r.message_id)}" title="${esc(PRIO[r.priority])} · ${esc(r.topic_label)}">
+    <footer><span class="t">${esc(r.topic_label)}</span><span class="s-${r.sentiment}">${SENT[r.sentiment]}</span></footer>
+    <p>${esc(r.original)}</p>
+    <footer><span>${esc(r.film_title || r.platform)}</span><span>${when(r.created_at)}</span>${r.stage === "queued" ? "<span>chờ AI</span>" : ""}</footer></div>`).join("");
+  items.forEach((r) => onReel.add(r.message_id));
+}
+$("#frames").onclick = (e) => { const f = e.target.closest(".frame"); if (f) { showDetail(f.dataset.id); $("#detail").scrollIntoView({ behavior: "smooth", block: "nearest" }); } };
 
 async function showDetail(id) {
   selected = id;
@@ -330,12 +444,12 @@ function renderBrief(b) {
   const w = b.digest?.window;
   $("#briefMeta").textContent = `${b.engine === "llm" ? "AI viết" : "tự động (chưa bật AI)"}${w ? ` · dữ liệu ${new Date(w.since).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} → ${new Date(w.until).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}` : ""}`;
   $("#brief").classList.remove("muted");
-  $("#brief").innerHTML = `<div style="font-size:15px;font-weight:600;margin:4px 0 8px">${esc(b.headline)}</div>
+  $("#brief").innerHTML = `<div class="headline">${esc(b.headline)}</div>
     ${b.points.map((p) => `<div class="bpoint"><span class="sev ${p.severity}"></span><div>${esc(p.text)} ${ids(p.message_ids)}</div></div>`).join("")}
-    ${b.actions.length ? `<div class="lbl" style="margin-top:8px">Việc cần làm</div>${b.actions.map((a) => `<div class="bpoint"><b style="min-width:80px">${esc(a.owner)}</b><div>${esc(a.text)} ${ids(a.message_ids)}</div></div>`).join("")}` : ""}`;
+    ${b.actions.length ? `<div class="subhead">Việc cần làm</div>${b.actions.map((a) => `<div class="bpoint act"><b>${esc(a.owner)}</b><div>${esc(a.text)} ${ids(a.message_ids)}</div></div>`).join("")}` : ""}`;
 }
 $("#briefBtn").onclick = async (e) => {
-  e.target.disabled = true; const t = e.target.textContent; e.target.textContent = "⏳ AI đang đọc…";
+  e.target.disabled = true; const t = e.target.textContent; e.target.textContent = "AI đang đọc…";
   try { renderBrief(await api("/api/brief", { hours: Number($("#briefHours").value) })); } catch (err) { alert(err.message); }
   e.target.disabled = false; e.target.textContent = t;
 };
@@ -351,7 +465,7 @@ $("#replayBtn").onclick = async () => {
 };
 
 $("#streamBtn").onclick = async () => { const on = state?.stream.state !== "stopped" && state?.stream.state !== "idle"; await api(on ? "/api/stream/disconnect" : "/api/stream/connect", {}); refresh(); };
-$("#batchBtn").onclick = async (e) => { e.target.disabled = true; try { const j = await api("/api/batch", {}); e.target.textContent = `▶ Đã đưa ${j.total} câu vào hàng đợi`; } catch (err) { alert(err.message); } e.target.disabled = false; refresh(); loadList(); };
+$("#batchBtn").onclick = async (e) => { e.target.disabled = true; try { const j = await api("/api/batch", {}); e.target.textContent = `Đã đưa ${j.total} câu vào hàng đợi`; } catch (err) { alert(err.message); } e.target.disabled = false; refresh(); loadList(); };
 $("#uploadBtn").onclick = () => $("#file").click();
 async function upload(f) {
   if (!f) return;
@@ -363,7 +477,7 @@ $("#file").onchange = (e) => { upload(e.target.files[0]); e.target.value = ""; }
 addEventListener("dragover", (e) => { e.preventDefault(); });
 addEventListener("drop", (e) => { e.preventDefault(); upload(e.dataTransfer.files[0]); });
 
-async function tick() { try { await refresh(); await loadList(); } catch {} }
+async function tick() { try { await refresh(); await Promise.all([loadList(), loadReel()]); } catch {} }
 tick(); loadTrend();
 setInterval(tick, 3000); setInterval(loadTrend, 15000);
 </script>
