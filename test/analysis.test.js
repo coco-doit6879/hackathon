@@ -114,3 +114,32 @@ test("sarcasm: praise next to a bad outcome is flagged, never auto-replied, neve
     assert.ok(!ironyPair(text), text);
   assert.equal(route({ topic: "content_feedback", sentiment: "negative", confidence: 0.95, is_sarcastic: true }).action, "HUMAN_REVIEW");
 });
+
+test("socket audit regressions: resolved V502 thank-you, clear questions, ordinary refund medium, and polite copyright", async () => {
+  // 1. Resolved after V502 with film name between "xem được" and "rồi"
+  const r1 = await run("Mình thử phát lại sau lỗi V502 trên TV và xem được Quán nhỏ Đồi Chè rồi, cảm ơn ad!");
+  assert.equal(r1.topic, "playback_error");
+  assert.equal(r1.sentiment, "positive");
+  assert.equal(r1.priority, "low");
+  assert.equal(r1.is_sarcastic, false);
+  assert.equal(r1.action, "AUTO_REPLY");
+
+  // 2. Clear question must not be marked ambiguous or medium
+  const r2 = await run("Muốn đăng ký PREMIUM thì phí tháng là bao nhiêu?");
+  assert.equal(r2.topic, "plan_pricing");
+  assert.equal(r2.is_ambiguous, false);
+  assert.equal(r2.priority, "low");
+
+  // 3. Ordinary refund inquiry is medium (not inflated to high)
+  const r3 = await run("Làm sao xin hoàn phí gói vừa gia hạn vậy, mình không muốn dùng tiếp.");
+  assert.equal(r3.topic, "billing_refund");
+  assert.equal(r3.priority, "medium");
+  assert.equal(r3.action, "HUMAN_REVIEW");
+
+  // 4. Polite copyright contact request is neutral + medium + ESCALATE
+  const r4 = await run("Mình cần gặp bộ phận xử lý bản quyền cho một trích đoạn của Mùa nước Cồn Xanh.");
+  assert.equal(r4.topic, "copyright");
+  assert.equal(r4.sentiment, "neutral");
+  assert.equal(r4.priority, "medium");
+  assert.equal(r4.action, "ESCALATE");
+});

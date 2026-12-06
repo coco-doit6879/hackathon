@@ -78,10 +78,15 @@ const inFlightIds = new Set();
 const ingestQueue = [];
 let ingestRunning = 0;
 
+// a message_id already seen counts as a repeat only inside the same organiser session; when the organiser
+// restarts the track the new session re-sends old message_ids and those must show up live again
+const sessionOfMeta = (m) => (m && (m.session || m.parent_run_id || m.run_id)) || "";
+const isRepeat = (prev, meta) => prev && (!meta?.session || sessionOfMeta(prev.meta) === meta.session);
+
 function enqueueIngest(item, source, meta = {}) {
   if (!item?.message_id || !item.text) return Promise.resolve(null);
   const prev = results.get(item.message_id);
-  if (prev) return Promise.resolve(prev);
+  if (isRepeat(prev, meta)) return Promise.resolve(prev);
   if (inFlightIds.has(item.message_id)) return Promise.resolve(null);
   inFlightIds.add(item.message_id);
   return new Promise((resolve) => {
@@ -108,7 +113,7 @@ function drainIngest() {
 async function ingest(item, source, meta = {}) {
   if (!item?.message_id || !item.text) return null;
   const prev = results.get(item.message_id);
-  if (prev) return prev; // Step 1: idempotent on message_id
+  if (isRepeat(prev, meta)) return prev; // Step 1: idempotent on message_id within a session
   stats.received++;
   spam.check(item);
   const fast = await analyze(item, track, { models, spam, vectors, useLLM: false });
@@ -249,14 +254,13 @@ const view = (rec) => {
     action: r.action, action_rule: r.action_rule, action_reason: r.action_reason, grounding: r.grounding,
     original: r.original, normalized: r.normalized, normalization_changes: r.normalization_changes,
     topic: r.topic, topic_label: r.topic_label, sentiment: r.sentiment, priority: r.priority, confidence: r.confidence,
-    is_spam: r.is_spam, is_off_topic: r.is_off_topic, is_ambiguous: r.is_ambiguous, ambiguity_reasons: r.ambiguity_reasons,
+    is_spam: r.is_spam, is_off_topic: r.is_off_topic, is_toxic: Boolean(r.is_toxic), toxic_reasons: r.toxic_reasons || [], is_ambiguous: r.is_ambiguous, ambiguity_reasons: r.ambiguity_reasons,
     priority_reasons: r.priority_reasons, spam_reasons: r.spam_reasons, duplicate: r.duplicate, engine: r.engine, stage: rec.stage, source: rec.source,
     expected: it.expected,
   };
 };
 const all = () => [...results.values()];
-function summary() {
-  const recs = all();
+function summarizeRecs(recs) {
   const list = recs.map((x) => x.result);
   const count = (f) => list.reduce((m, r) => ((m[f(r)] = (m[f(r)] || 0) + 1), m), {});
   const matrix = {};
@@ -287,13 +291,14 @@ function summary() {
   const labeled = recs.filter((x) => x.item.expected?.topic && x.stage === "final");
   const acc = (k) => labeled.length ? labeled.filter((x) => x.result[k] === x.item.expected[k]).length / labeled.length : null;
   return {
-    total: list.length, spam: list.filter((r) => r.is_spam).length, off_topic: list.filter((r) => r.is_off_topic).length, ambiguous: list.filter((r) => r.is_ambiguous).length,
+    total: list.length, spam: list.filter((r) => r.is_spam).length, off_topic: list.filter((r) => r.is_off_topic).length, toxic: list.filter((r) => r.is_toxic).length, ambiguous: list.filter((r) => r.is_ambiguous).length,
     by_priority: count((r) => r.priority), by_sentiment: count((r) => r.sentiment), by_topic: count((r) => r.topic), by_action: count((r) => r.action),
     matrix, by_film,
     avg_confidence: list.length ? Number((list.reduce((s, r) => s + r.confidence, 0) / list.length).toFixed(2)) : null,
     live_accuracy: labeled.length ? { n: labeled.length, topic: acc("topic"), sentiment: acc("sentiment"), priority: acc("priority") } : null,
   };
 }
+const summary = () => summarizeRecs(all());
 function alerts() {
   // demo inputs typed on the dashboard are not real traffic
   return detectHotspots(all().filter((x) => !String(x.result.message_id).startsWith("DEMO_")).map(({ item, result }) => ({ message_id: result.message_id, created_at: item.created_at, text: item.text, platform: item.platform, film_id: result.film_id, film_title: result.film_title, topic: result.topic, sentiment: result.sentiment, is_spam: result.is_spam })));
@@ -304,8 +309,60 @@ function latestEval() {
   const r = JSON.parse(fs.readFileSync(files.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0], "utf8"));
   return { engine: r.engine, tune: r.tune, holdout: r.holdout, created_at: r.created_at, variants: Object.fromEntries(Object.entries(r.variants).map(([k, v]) => [k, { topic: v.topic.accuracy, topic_f1: v.topic.macro_f1, sentiment: v.sentiment.accuracy, priority: v.priority.accuracy, spam: v.spam.accuracy, ms: v.avg_latency_ms }])) };
 }
-const CSV_FIELDS = ["message_id", "platform", "created_at", "original", "normalized", "is_spam", "is_off_topic", "topic", "topic_label", "sentiment", "priority", "confidence", "is_ambiguous", "ambiguity_reasons", "priority_reasons", "spam_reasons", "action", "action_rule", "action_reason", "film_id", "film_title", "engine", "stage"];
+const CSV_FIELDS = ["message_id", "platform", "created_at", "original", "normalized", "is_spam", "is_off_topic", "is_toxic", "topic", "topic_label", "sentiment", "priority", "confidence", "is_ambiguous", "ambiguity_reasons", "priority_reasons", "spam_reasons", "toxic_reasons", "action", "action_rule", "action_reason", "film_id", "film_title", "is_retry", "engine", "stage"];
 const cell = (v) => { const s = Array.isArray(v) ? v.join(" | ") : v === undefined || v === null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+
+function exportCsvString(recs, preserveOrder = false) {
+  const rows = recs.map((x) => ({ ...x.result, platform: x.item.platform, created_at: x.item.created_at, is_retry: Boolean(x.is_retry), stage: x.stage }));
+  if (!preserveOrder) rows.sort((a, b) => a.message_id.localeCompare(b.message_id));
+  return "\uFEFF" + [CSV_FIELDS.join(","), ...rows.map((r) => CSV_FIELDS.map((f) => cell(r[f])).join(","))].join("\n") + "\n";
+}
+
+function exportXlsxBuffer(recs, preserveOrder = false) {
+  const list = preserveOrder ? recs : [...recs].sort((a, b) => a.result.message_id.localeCompare(b.result.message_id));
+  const sum = summarizeRecs(list);
+  const total = Math.max(1, sum.total);
+  const sheet1Headers = [...CSV_FIELDS, "episode_number"];
+  const sheet1Rows = list.map((rec) => {
+    const r = { ...rec.result, platform: rec.item.platform, created_at: rec.item.created_at, is_retry: Boolean(rec.is_retry), stage: rec.stage, episode_number: episodeOf(rec) ?? "" };
+    return sheet1Headers.map((f) => r[f] ?? "");
+  });
+  const sheet2Rows = Object.entries(sum.by_action || {}).sort((a, b) => b[1] - a[1]).map(([act, cnt]) => [act, cnt, Number(((cnt / total) * 100).toFixed(1))]);
+  const sheet3Rows = (sum.by_film || []).map((f) => [
+    f.film_id, f.film_title, f.total, f.negative, f.mixed, f.neutral, f.positive, f.urgent_high,
+    (f.episodes || []).map((e) => `Tập ${e.episode} (${e.count})`).join(", "),
+  ]);
+  const sheet4Rows = Object.entries(sum.matrix || {}).map(([t, c]) => [
+    track.topics.find((x) => x.id === t)?.label || t,
+    c.negative, c.mixed, c.neutral, c.positive,
+    c.negative + c.mixed + c.neutral + c.positive,
+  ]);
+  return buildXlsx([
+    { name: "KetQua", headers: sheet1Headers, rows: sheet1Rows },
+    { name: "TheoAction", headers: ["Action", "SoLuong", "TyLe_%"], rows: sheet2Rows },
+    { name: "TheoPhimTap", headers: ["Film_ID", "TenPhim", "Tong", "TieuCuc", "LanLon", "TrungLap", "TichCuc", "Khan_Cao", "TapNoiBat"], rows: sheet3Rows },
+    { name: "TheoChuDe", headers: ["ChuDe", "TieuCuc", "LanLon", "TrungLap", "TichCuc", "Tong"], rows: sheet4Rows },
+  ]);
+}
+
+const batchRuns = new Map();
+async function parseUploadedRows(filename, base64Data) {
+  const tmp = path.join(STORE, `upload_${Date.now()}_${path.basename(String(filename || "upload.csv"))}`);
+  fs.writeFileSync(tmp, Buffer.from(String(base64Data || ""), "base64"));
+  try {
+    const rawRows = await readTable(tmp);
+    const items = [];
+    rawRows.forEach((m, idx) => {
+      const it = toItem(m, ds);
+      if (!it.text) return;
+      if (!it.message_id) it.message_id = `UPL_${String(idx + 1).padStart(4, "0")}`;
+      items.push(it);
+    });
+    return items;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
 
 // ---------- routes ----------
 let batchJob = null;
@@ -358,14 +415,67 @@ const routes = {
     for (const it of rows) await ingest(it, "batch");
     return batchJob;
   },
-  // upload a Social_Messages-shaped file (csv / xlsx / json) {filename, data: base64}
+  // upload a Social_Messages-shaped file (csv / xlsx / json) into the live feed {filename, data: base64}
   "POST /api/upload": async ({ body }) => {
-    const tmp = path.join(STORE, `upload_${Date.now()}_${path.basename(String(body.filename || "upload.csv"))}`);
-    fs.writeFileSync(tmp, Buffer.from(String(body.data || ""), "base64"));
-    const rows = (await readTable(tmp)).map((m) => toItem(m, ds)).filter((i) => i.message_id && i.text);
-    if (!rows.length) throw Object.assign(new Error("Không tìm thấy dòng nào có message_id và nội dung (content / text)"), { code: 400 });
-    for (const it of rows) await ingest(it, "upload");
+    const rows = await parseUploadedRows(body.filename, body.data);
+    if (!rows.length) throw Object.assign(new Error("Không tìm thấy dòng nào có nội dung (content / text)"), { code: 400 });
+    for (const it of rows) enqueueIngest(it, "upload");
     return { rows: rows.length };
+  },
+  // standalone batch processing of an uploaded file (returns full results & keeps separate export by batch_id)
+  "POST /api/batch/upload": async ({ body }) => {
+    const t0 = Date.now();
+    const filename = path.basename(String(body.filename || "batch.csv"));
+    const items = await parseUploadedRows(filename, body.data);
+    if (!items.length) throw Object.assign(new Error("Không tìm thấy dòng nào có nội dung (content / text)"), { code: 400 });
+    const useLLM = Boolean(body.use_llm) && llmEnabled();
+    const batchSpam = new SpamTracker();
+    const ordered = [...items].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    const unique = [...new Map(ordered.map((i) => [i.message_id, i])).values()];
+    for (const it of unique) batchSpam.check(it);
+
+    const analyzed = new Map();
+    const conc = useLLM ? CONC : 8;
+    let idx = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(conc, unique.length) }, async () => {
+        while (idx < unique.length) {
+          const it = unique[idx++];
+          const r = await analyze(it, track, { models, spam: batchSpam, llmCache, vectors, useLLM });
+          const rec = { result: r, item: it, source: "batch-upload", stage: "final", received_at: new Date().toISOString() };
+          analyzed.set(it.message_id, rec);
+          if (body.add_to_live) save(rec);
+        }
+      })
+    );
+
+    const seenIds = new Set();
+    const recs = items.map((it) => {
+      const base = analyzed.get(it.message_id);
+      const isRetry = seenIds.has(it.message_id);
+      seenIds.add(it.message_id);
+      return { ...base, is_retry: isRetry };
+    });
+    const rows = recs.map((rec) => ({ ...view(rec), is_retry: rec.is_retry }));
+    const duration_ms = Math.max(1, Date.now() - t0);
+    const batch_id = `BATCH_${Date.now().toString(36)}`;
+    const entry = {
+      batch_id,
+      filename,
+      mode: useLLM ? "llm+fast" : "fast",
+      total: rows.length,
+      unique_ids: unique.length,
+      duration_ms,
+      avg_ms: Math.round(duration_ms / rows.length),
+      summary: summarizeRecs(recs),
+      rows,
+      recs,
+      created_at: new Date().toISOString(),
+    };
+    batchRuns.set(batch_id, entry);
+    if (batchRuns.size > 10) batchRuns.delete(batchRuns.keys().next().value);
+    const { recs: _omit, ...publicEntry } = entry;
+    return publicEntry;
   },
   "POST /api/stream/connect": ({ body }) => { stream.connect(body.url || process.env.STREAM_URL || OFFICIAL_URL); return stream.status; },
   "POST /api/stream/disconnect": () => { stream.disconnect(); return stream.status; },
@@ -453,50 +563,45 @@ http.createServer(async (req, res) => {
   const send = (code, data, type = "application/json; charset=utf-8") => { res.writeHead(code, { "Content-Type": type, "Access-Control-Allow-Origin": "*" }); res.end(typeof data === "string" ? data : JSON.stringify(data)); };
   try {
     if (url.pathname === "/api/export.csv") {
-      const rows = all().map((x) => ({ ...x.result, platform: x.item.platform, created_at: x.item.created_at, stage: x.stage })).sort((a, b) => a.message_id.localeCompare(b.message_id));
       res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="results.csv"' });
-      return res.end("﻿" + [CSV_FIELDS.join(","), ...rows.map((r) => CSV_FIELDS.map((f) => cell(r[f])).join(","))].join("\n") + "\n");
+      return res.end(exportCsvString(all()));
     }
     if (url.pathname === "/api/export.xlsx") {
-      const recs = all().sort((a, b) => a.result.message_id.localeCompare(b.result.message_id));
-      const sum = summary();
-      const total = Math.max(1, sum.total);
-      const sheet1Headers = [...CSV_FIELDS, "episode_number"];
-      const sheet1Rows = recs.map((rec) => {
-        const r = { ...rec.result, platform: rec.item.platform, created_at: rec.item.created_at, stage: rec.stage, episode_number: episodeOf(rec) ?? "" };
-        return sheet1Headers.map((f) => r[f] ?? "");
-      });
-      const sheet2Rows = Object.entries(sum.by_action || {}).sort((a, b) => b[1] - a[1]).map(([act, cnt]) => [act, cnt, Number(((cnt / total) * 100).toFixed(1))]);
-      const sheet3Rows = (sum.by_film || []).map((f) => [
-        f.film_id,
-        f.film_title,
-        f.total,
-        f.negative,
-        f.mixed,
-        f.neutral,
-        f.positive,
-        f.urgent_high,
-        (f.episodes || []).map((e) => `Tập ${e.episode} (${e.count})`).join(", "),
-      ]);
-      const sheet4Rows = Object.entries(sum.matrix || {}).map(([t, c]) => [
-        track.topics.find((x) => x.id === t)?.label || t,
-        c.negative,
-        c.mixed,
-        c.neutral,
-        c.positive,
-        c.negative + c.mixed + c.neutral + c.positive,
-      ]);
-      const buf = buildXlsx([
-        { name: "KetQua", headers: sheet1Headers, rows: sheet1Rows },
-        { name: "TheoAction", headers: ["Action", "SoLuong", "TyLe_%"], rows: sheet2Rows },
-        { name: "TheoPhimTap", headers: ["Film_ID", "TenPhim", "Tong", "TieuCuc", "LanLon", "TrungLap", "TichCuc", "Khan_Cao", "TapNoiBat"], rows: sheet3Rows },
-        { name: "TheoChuDe", headers: ["ChuDe", "TieuCuc", "LanLon", "TrungLap", "TichCuc", "Tong"], rows: sheet4Rows },
-      ]);
       res.writeHead(200, {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "Content-Disposition": 'attachment; filename="lumaplay-social-intelligence.xlsx"',
       });
-      return res.end(buf);
+      return res.end(exportXlsxBuffer(all()));
+    }
+    if (url.pathname === "/api/batch/sample.csv") {
+      const sampleRows = [...new Map(ds.items.map((i) => [i.message_id, i])).values()].slice(0, 100);
+      const header = ["message_id", "platform", "film_id", "created_at", "content"];
+      const csv = "\uFEFF" + [
+        header.join(","),
+        ...sampleRows.map((it) => [it.message_id, it.platform, it.film_id || "", it.created_at || "", it.text].map(cell).join(",")),
+      ].join("\n") + "\n";
+      res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="sample-100-comments.csv"' });
+      return res.end(csv);
+    }
+    const batchExportMatch = url.pathname.match(/^\/api\/batch\/([^/]+)\/export\.(csv|xlsx|json)$/);
+    if (batchExportMatch) {
+      const batch = batchRuns.get(decodeURIComponent(batchExportMatch[1]));
+      if (!batch) return send(404, { error: "Không tìm thấy lô xử lý này" });
+      const fmt = batchExportMatch[2];
+      const baseName = `${path.basename(batch.filename, path.extname(batch.filename)) || batch.batch_id}-results`;
+      if (fmt === "csv") {
+        res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${baseName}.csv"` });
+        return res.end(exportCsvString(batch.recs, true));
+      }
+      if (fmt === "xlsx") {
+        res.writeHead(200, {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": `attachment; filename="${baseName}.xlsx"`,
+        });
+        return res.end(exportXlsxBuffer(batch.recs, true));
+      }
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": `attachment; filename="${baseName}.json"` });
+      return res.end(JSON.stringify(batch.rows, null, 2));
     }
     if (url.pathname === "/api/test-report.csv" || url.pathname === "/api/test-report.md") {
       const rep = readJson(path.join(OUT_DIR, "test-report.json"));

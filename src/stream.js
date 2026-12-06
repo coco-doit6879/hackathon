@@ -20,7 +20,7 @@ export class StreamClient {
     // resume: everything already on disk counts as seen
     if (fs.existsSync(this.rawFile)) for (const line of fs.readFileSync(this.rawFile, "utf8").split("\n")) {
       if (!line) continue;
-      try { const m = JSON.parse(line); if (m.event_id) this.seenEvents.add(m.event_id); const b = businessId(m); if (b) this.seenBusiness.add(b); } catch {}
+      try { const m = JSON.parse(line); if (m.event_id) this.seenEvents.add(m.event_id); const b = businessId(m); if (b) this.seenBusiness.add(sessionKey(m, b)); } catch {}
     }
   }
 
@@ -72,16 +72,22 @@ export class StreamClient {
       if (last === undefined || msg.sequence_number > last) this.lastSeq.set(msg.run_id, msg.sequence_number);
     }
     // 4. idempotency on the business id: a retry is recorded, not re-analysed
-    const b = businessId(msg);
-    if (b && this.seenBusiness.has(b)) { this.status.retries++; return; }
-    if (b) this.seenBusiness.add(b);
-    try { this.onMessage?.(unwrap(msg.payload), { event_id: msg.event_id, business_event_id: b, run_id: msg.run_id, sequence_number: msg.sequence_number, event_time: msg.event_time, received_at }); }
+    // scoped to the organiser's session: a retry inside a session is dropped, but when the organiser restarts the
+    // track (a new session re-sends the same message_ids) that is a new run and must be processed again
+    const b = businessId(msg), bk = b && sessionKey(msg, b);
+    if (bk && this.seenBusiness.has(bk)) { this.status.retries++; return; }
+    if (bk) this.seenBusiness.add(bk);
+    try { this.onMessage?.(unwrap(msg.payload), { event_id: msg.event_id, business_event_id: b, session: sessionOf(msg), run_id: msg.run_id, sequence_number: msg.sequence_number, event_time: msg.event_time, received_at }); }
     catch (e) { this.log(`[stream] handler error ${e.message}`); }
   }
 }
 
 const unwrap = (p) => (typeof p === "string" ? safeJson(p) : p?.data && typeof p.data === "object" && !Array.isArray(p.data) ? { ...p, ...p.data } : p) || {};
 const safeJson = (s) => { try { return JSON.parse(s); } catch { return { message_text: s }; } };
+// organiser loops its dataset in cycles (cycle_id, is_replay) re-sending the same message_ids: each cycle is a new run
+export const sessionOf = (msg) => `${msg.parent_run_id || msg.run_id || ""}#${msg.cycle_id ?? ""}`;
+const sessionKey = (msg, b) => `${sessionOf(msg)}|${b}`;
+
 export function businessId(msg) {
   const p = unwrap(msg.payload);
   return String(msg.business_event_id || p?.message_id || p?.messageId || p?.id || "") || null;

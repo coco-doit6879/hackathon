@@ -1,0 +1,101 @@
+message_id,platform,film_id,created_at,conversation_history,content
+DEMO001,facebook,FILM001,2026-10-10T01:00:00.000Z,,@LumaPlay Có ai đổi mật khẩu của mình lúc mình đang xem phim, nhờ hỗ trợ gấp!
+DEMO002,youtube,FILM002,2026-10-10T01:03:00.000Z,,Mình thấy có thiết bị lạ đăng nhập vào tài khoản lúc 11h đêm qua, kiểm tra giúp!
+DEMO003,tiktok,FILM003,2026-10-10T01:06:00.000Z,,Lỡ đọc mã OTP cho người lạ gọi điện rồi giờ bị đăng xuất luôn ad ơi
+DEMO004,facebook,FILM001,2026-10-10T01:09:00.000Z,,Mình bị trừ tiền hai lần khi nâng cấp gói PLUS trên điện thoại, xử lý gấp giúp mình!
+DEMO005,youtube,FILM004,2026-10-10T01:12:00.000Z,,Thanh toán bằng MoMo bị trừ tiền 2 lần liên tiếp cho cùng một gói CINE
+DEMO006,facebook,FILM005,2026-10-10T01:15:00.000Z,,Có người lạ đăng nhập tài khoản của mình từ Hà Nội, hỗ trợ khóa phiên ngay!
+DEMO007,tiktok,FILM002,2026-10-10T01:18:00.000Z,,@LumaPlay bị trừ tiền hai lần khi gia hạn gói PREMIUM rồi ad ơii
+DEMO008,facebook,FILM006,2026-10-10T01:21:00.000Z,,Email và sđt của mình 0912345678 vừa bị đổi mật khẩu trên app!
+DEMO009,youtube,FILM007,2026-10-10T01:24:00.000Z,,Gói gia hạn quẹt thẻ bị trừ tiền 2 lần trong cùng một phút, hoàn lại 1 lần giúp!
+DEMO010,facebook,FILM003,2026-10-10T01:27:00.000Z,,Tài khoản bị hack rồi ad ơi không đăng nhập vào xem tập mới được
+DEMO011,facebook,FILM001,2026-10-10T01:30:00.000Z,,Đã nâng cấp gói PREMIUM rồi mà mở tập 3 vẫn báo lỗi E103 không xem được
+DEMO012,youtube,FILM004,2026-10-10T01:33:00.000Z,,Tiền đã trừ rồi mà trên TV tài khoản vẫn hiện gói FREE chưa kích hoạt gói
+DEMO013,tiktok,FILM005,2026-10-10T01:36:00.000Z,,Mình báo lỗi từ thứ 2 tới giờ vẫn chưa được phản hồi, hỗ trợ chậm quá!
+DEMO014,facebook,FILM002,2026-10-10T01:39:00.000Z,,Liên hệ inbox và hotline hai lần rồi mà không ai trả lời cả, rất thất vọng
+DEMO015,youtube,FILM006,2026-10-10T01:42:00.000Z,,Mua gói PLUS xong vẫn bị chặn E103 bắt nâng cấp lại là sao vậy admin?
+DEMO016,facebook,FILM007,2026-10-10T01:45:00.000Z,,Nạp tiền gia hạn thành công rồi mà app vẫn chưa kích hoạt gói
+DEMO017,tiktok,FILM008,2026-10-10T01:48:00.000Z,,đ.m app như c.c lag mãi không xem được tập cuối
+DEMO018,facebook,FILM009,2026-10-10T01:51:00.000Z,,Dịch vụ rác vcl trừ tiền xong vẫn chưa kích hoạt gói
+DEMO019,youtube,FILM010,2026-10-10T01:54:00.000Z,,Nhắn tin cho CSKH 3 ngày rồi chưa thấy ai rep luôn ạ
+DEMO020,tiktok,FILM001,2026-10-10T01:57:00.000Z,,Gói CINE đã thanh toán xong trên điện thoại mà mở phim vẫn hiện E103
+DEMO021,facebook,FILM002,2026-10-10T02:00:00.000Z,,Trừ tiền ví điện tử xong rồi mà tài khoản vẫn chưa lên gói PLUS
+DEMO022,youtube,FILM003,2026-10-10T02:03:00.000Z,,Ad ơi mình hỏi hỗ trợ 3 lần rồi vẫn chưa giải quyết xong vụ mất tiếng
+DEMO023,tiktok,FILM001,2026-10-10T02:06:00.000Z,,"ko xem dc phim j z ad, lỗi V502 hoài 😡"
+DEMO024,facebook,FILM004,2026-10-10T02:09:00.000Z,,Đang xem trên TV thì báo lỗi V502 quay vòng mãi không chạy
+DEMO025,youtube,FILM005,2026-10-10T02:12:00.000Z,,"Làm sao xin hoàn phí gói vừa gia hạn vậy, mình không muốn dùng tiếp."
+DEMO026,facebook,FILM006,2026-10-10T02:15:00.000Z,,Mình muốn yêu cầu hoàn tiền kỳ vừa rồi vì ít dùng trên laptop
+DEMO027,tiktok,FILM007,2026-10-10T02:18:00.000Z,,"Đừng kể hết đoạn cuối ở đây nha mọi người, mình mới xem được nửa phim thôi!"
+DEMO028,youtube,FILM008,2026-10-10T02:21:00.000Z,,Ai mới xem tập 6 làm ơn đừng spoil kết phim ở phần bình luận ạ
+DEMO029,facebook,FILM001,2026-10-10T02:24:00.000Z,,Bài này bảo thứ 6 mà app ghi thứ 7???
+DEMO030,youtube,FILM002,2026-10-10T02:27:00.000Z,,"Bên mình cần xin quyền chiếu phim này trong hội trường trường đại học, liên hệ ai?"
+DEMO031,facebook,FILM009,2026-10-10T02:30:00.000Z,,Mình cần gặp bộ phận xử lý bản quyền cho một trích đoạn của phim này.
+DEMO032,tiktok,FILM010,2026-10-10T02:33:00.000Z,,Mã THU20 nhập vào thanh toán gói PLUS báo không áp dụng được ad ơi
+DEMO033,youtube,FILM003,2026-10-10T02:36:00.000Z,,Phim hay nhưng mà đoạn cuối hơi hụt hẫng xíu
+DEMO034,facebook,FILM004,2026-10-10T02:39:00.000Z,,"App trên iPad hơi giật lag vào buổi tối, mong đội kỹ thuật kiểm tra"
+DEMO035,tiktok,FILM005,2026-10-10T02:42:00.000Z,,Phụ đề tập 4 bị lệch tiếng khoảng 3 giây rồi ad
+DEMO036,youtube,FILM006,2026-10-10T02:45:00.000Z,,Tập 5 bị đứng hình ở phút thứ 20 load mãi không qua được
+DEMO037,facebook,FILM001,2026-10-10T02:48:00.000Z,,"Dịch vụ tuyệt vời ghê, 3 ngày chưa xem được 🙂"
+DEMO038,youtube,FILM002,2026-10-10T02:51:00.000Z,,"Phim hay đến mức mình ngủ ngon lành suốt 2 tiếng trong rạp, chữa mất ngủ cực hiệu quả luôn"
+DEMO039,tiktok,FILM003,2026-10-10T02:54:00.000Z,,"Diễn xuất của nam chính thật sự xuất sắc và ổn định, 10 cảnh như 1, giữ đúng một biểu cảm từ đầu tới cuối"
+DEMO040,facebook,FILM004,2026-10-10T02:57:00.000Z,,"Cảm ơn LumaPlay đã trừ tiền em 2 lần nha, quá chu đáo"
+DEMO041,youtube,FILM005,2026-10-10T03:00:00.000Z,,"App xịn thật, cứ 5 phút lại xoay vòng một lần"
+DEMO042,tiktok,FILM006,2026-10-10T03:03:00.000Z,,"Chăm sóc khách hàng ""chuyên nghiệp"" lắm, nhắn từ thứ 2 tới thứ 6 vẫn chưa ai thèm rep 🙂"
+DEMO043,facebook,FILM007,2026-10-10T03:06:00.000Z,,"10 điểm cho độ mượt, mới bấm phát đã đứng hình luôn rồi 🙃"
+DEMO044,youtube,FILM008,2026-10-10T03:09:00.000Z,,"Âm thanh sống động thật, nghe tiếng hàng xóm còn rõ hơn tiếng diễn viên"
+DEMO045,tiktok,FILM009,2026-10-10T03:12:00.000Z,,"Kịch bản sáng tạo ghê, đoán trước được hết từ phút thứ 5"
+DEMO046,facebook,FILM010,2026-10-10T03:15:00.000Z,,"Phụ đề chuẩn thật, nhân vật nói 3 câu mà sub hiện 1 chữ"
+DEMO047,youtube,FILM001,2026-10-10T03:18:00.000Z,,"Đáng đồng tiền bát gạo lắm, 99k để xem quảng cáo là chính"
+DEMO048,tiktok,FILM002,2026-10-10T03:21:00.000Z,,"Kỹ xảo đỉnh cao, nhìn y như game đời đầu"
+DEMO049,facebook,FILM003,2026-10-10T03:24:00.000Z,,"Hay quá, chờ cả tuần mà tập mới bị dời tiếp 👏👏"
+DEMO050,youtube,FILM004,2026-10-10T03:27:00.000Z,,"Cái kết bất ngờ quá, bất ngờ vì không hiểu gì luôn"
+DEMO051,facebook,FILM005,2026-10-10T03:30:00.000Z,,"Quá thất vọng vì phim chỉ có 12 tập, đang cuốn muốn xỉu mà đã hết mất rồi, bắt đền nhà sản xuất làm phần 2 ngay!"
+DEMO052,tiktok,FILM006,2026-10-10T03:33:00.000Z,,"Chê nha, phim hay quá mức cho phép làm mấy bộ phim tôi xem sau đó tự nhiên thấy nhạt nhẽo hẳn đi"
+DEMO053,youtube,FILM007,2026-10-10T03:36:00.000Z,,Trừ 1 điểm vì phim hay quá làm mình thức tới 3 giờ sáng cày hết cả bộ
+DEMO054,facebook,FILM008,2026-10-10T03:39:00.000Z,,"Giận đạo diễn ghê, phim ngắn ngủn xem chưa đã gì hết, ra phần 2 lẹ đi"
+DEMO055,tiktok,FILM009,2026-10-10T03:42:00.000Z,,Tập này hay vcl 😍
+DEMO056,youtube,FILM010,2026-10-10T03:45:00.000Z,,Nhạc phim đỉnh vl 🔥
+DEMO057,tiktok,FILM001,2026-10-10T03:48:00.000Z,,"Nữ9 diễn over hợp luôn, mãi keo 😍"
+DEMO058,facebook,FILM002,2026-10-10T03:51:00.000Z,,"Nam9 gánh còng lưng, tập cuối đỉnh nóc thật sự"
+DEMO059,youtube,FILM003,2026-10-10T03:54:00.000Z,,"Diễn xuất cuốn vãi chưởng, xem xong nổi da gà luôn"
+DEMO060,facebook,FILM004,2026-10-10T03:57:00.000Z,,"Mình xem xong ngủ không được vì phim ám ảnh quá, hay thật sự"
+DEMO061,tiktok,FILM001,2026-10-10T04:00:00.000Z,,Co ma giam gia nao hong admin oiiii 😍
+DEMO062,facebook,FILM002,2026-10-10T04:03:00.000Z,,Muốn đăng ký PREMIUM thì phí tháng là bao nhiêu?
+DEMO063,youtube,FILM003,2026-10-10T04:06:00.000Z,,Gói thấp nhất mở được phim này là gói gì ạ?
+DEMO064,tiktok,FILM004,2026-10-10T04:09:00.000Z,,Hôm nay còn dùng được mã THU20 cho gói PLUS không?
+DEMO065,facebook,FILM005,2026-10-10T04:12:00.000Z,,Phim này dài bao nhiêu phút vậy ad?
+DEMO066,youtube,FILM006,2026-10-10T04:15:00.000Z,,Trên nền tảng có phụ đề tiếng Việt cho phim này chưa ạ?
+DEMO067,tiktok,FILM007,2026-10-10T04:18:00.000Z,,Theo lịch thì khi nào mở xem được tập 4 vậy?
+DEMO068,facebook,FILM008,2026-10-10T04:21:00.000Z,,"Mình thử phát lại sau lỗi V502 trên TV và xem được phim này rồi, cảm ơn ad!"
+DEMO069,youtube,FILM009,2026-10-10T04:24:00.000Z,,"Cảm ơn hỗ trợ nha, mở lại trên điện thoại đã hết lỗi V502 rồi"
+DEMO070,facebook,FILM010,2026-10-10T04:27:00.000Z,,"Đã tắt được tự gia hạn trên laptop, cảm ơn ad đã hướng dẫn tận tình"
+DEMO071,tiktok,FILM001,2026-10-10T04:30:00.000Z,,"Phim hay quá, nhạc phim đẹp và diễn xuất đỉnh thật!"
+DEMO072,youtube,FILM002,2026-10-10T04:33:00.000Z,,Tập này hay vãi luônnn 😍
+DEMO073,facebook,FILM003,2026-10-10T04:36:00.000Z,,"Giá gói CINE vậy là quá hợp lý, cuối tuần xem được cả gia đình"
+DEMO074,tiktok,FILM004,2026-10-10T04:39:00.000Z,,Ad ơi phim này khum có phụ đề tiếng Anh hả?
+DEMO075,tiktok,FILM005,2026-10-10T04:42:00.000Z,,"Tập này xu cà na quá, kỹ xảo phèn và ố dề, khum xem nổi"
+DEMO076,facebook,FILM006,2026-10-10T04:45:00.000Z,,"Kịch bản chằm zn thật sự, hết cứu nổi"
+DEMO077,facebook,FILM007,2026-10-10T04:48:00.000Z,,Cái đó thì sao nhỉ?
+DEMO078,youtube,FILM008,2026-10-10T04:51:00.000Z,,Vậy còn cái kia thì thế nào ạ?
+DEMO079,facebook,FILM001,2026-10-10T04:54:00.000Z,Trước đó: Mình bị trừ tiền hai lần khi đăng ký xem phim trên laptop.,Cái đó thì sao nhỉ?
+DEMO080,youtube,FILM002,2026-10-10T04:57:00.000Z,Trước đó: Gói thấp nhất mở được phim này là gói gì ạ?,Vậy còn cái kia thì thế nào ạ?
+DEMO081,tiktok,FILM009,2026-10-10T05:00:00.000Z,,ok
+DEMO082,facebook,FILM010,2026-10-10T05:03:00.000Z,,?
+DEMO083,youtube,FILM001,2026-10-10T05:06:00.000Z,,Nhận quà liền tay 🎁 inbox ngay ngay ngay!!!
+DEMO084,tiktok,FILM002,2026-10-10T05:09:00.000Z,,Việc nhẹ lương cao!!! bấm theo dõi nhận quà 🎁
+DEMO085,facebook,FILM003,2026-10-10T05:12:00.000Z,,Click vào link https://nhanqua.xyz để nhận thẻ cào miễn phí
+DEMO086,youtube,FILM004,2026-10-10T05:15:00.000Z,,"MUA FOLLOW GIÁ RẺ, inbox ngay!!!"
+DEMO087,tiktok,FILM005,2026-10-10T05:18:00.000Z,,"Việc nhẹ lương cao kiếm tiền tại nhà không cần thế chấp, ib zalo ngay"
+DEMO088,facebook,FILM006,2026-10-10T05:21:00.000Z,,Bán acc VIP giá rẻ 10k xem trọn đời ib ngay
+DEMO089,youtube,FILM007,2026-10-10T05:24:00.000Z,,Hôm nay ở chỗ mọi người có mưa không?
+DEMO090,tiktok,FILM008,2026-10-10T05:27:00.000Z,,Mọi người ăn trưa món gì vậy?
+DEMO091,facebook,FILM009,2026-10-10T05:30:00.000Z,,Ai đang xem điểm danh nàoooo
+DEMO092,youtube,FILM010,2026-10-10T05:33:00.000Z,,Chào cả nhà buổi tối vui vẻ nha
+DEMO093,tiktok,FILM001,2026-10-10T05:36:00.000Z,,Việc nhẹ lương cao!!! bấm theo dõi nhận quà 🎁
+DEMO094,facebook,FILM002,2026-10-10T05:39:00.000Z,,Việc nhẹ lương cao!!! bấm theo dõi nhận quà 🎁
+DEMO095,youtube,FILM003,2026-10-10T05:42:00.000Z,,"Đoạn nhạc cuối hay quá, nghe đi nghe lại mấy lần không chán"
+DEMO096,facebook,FILM004,2026-10-10T05:45:00.000Z,,Đồ óc chó cút đi chỗ khác chơi
+DEMO097,tiktok,FILM005,2026-10-10T05:48:00.000Z,,Ad cho xin lịch phát sóng tập tiếp theo với ạ
+DEMO098,youtube,FILM006,2026-10-10T05:51:00.000Z,,Mình muốn nâng từ gói CINE lên PLUS thì đóng thêm bao nhiêu?
+DEMO001,facebook,FILM001,2026-10-10T05:54:00.000Z,,@LumaPlay Có ai đổi mật khẩu của mình lúc mình đang xem phim, nhờ hỗ trợ gấp!
+DEMO007,tiktok,FILM002,2026-10-10T05:57:00.000Z,,@LumaPlay bị trừ tiền hai lần khi gia hạn gói PREMIUM rồi ad ơii

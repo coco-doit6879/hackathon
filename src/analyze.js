@@ -23,6 +23,11 @@ const EMOJI = {
 };
 const EXTRA_TEEN = {
   mk: "mình", mik: "mình", wá: "quá", wa: "quá", bít: "biết", hok: "không", hem: "không", hông: "không",
+  khum: "không", k0: "không", rep: "trả lời", hdsd: "hướng dẫn sử dụng", nsx: "nhà sản xuất",
+  nam9: "nam chính", na9: "nam chính", nu9: "nữ chính", "nữ9": "nữ chính",
+  slay: "rất đỉnh", "phèn": "kém chất lượng", flop: "thất bại", cringe: "gượng gạo", "sượng": "gượng gạo",
+  "cấn": "khó chịu", "đbrr": "kém chất lượng", chill: "thư giãn", "cuốn": "hấp dẫn", "cháy": "rất ấn tượng",
+  "rác": "rất tệ",
   nhìu: "nhiều", iu: "yêu", ok: "ok", oki: "ok", hóng: "hóng", xỉu: "xỉu", trc: "trước", sr: "xin lỗi",
   pls: "làm ơn", ae: "anh em", ạd: "admin", đk: "đăng ký", gê: "ghê",
   fjm: "phim", nài: "này", cũg: "cũng", nhg: "nhưng", mừ: "mà", lun: "luôn", tr: "trời", chời: "trời",
@@ -31,10 +36,62 @@ const EXTRA_TEEN = {
   đỉm: "điểm", bn: "bạn", a9: "nam chính", zui: "vui",
 };
 
+const SLANG_PHRASES = [
+  [/(?<![\p{L}\p{N}])xu\s*c[aà]\s*na(?![\p{L}\p{N}])/giu, "xui xẻo / tệ", "xu cà na → xui xẻo / tệ"],
+  [/(?<![\p{L}\p{N}])[oốô]\s*d[eề](?![\p{L}\p{N}])/giu, "lố bịch", "ố dề → lố bịch"],
+  [/(?<![\p{L}\p{N}])h[eế]t\s*c[uứ]u(?![\p{L}\p{N}])/giu, "quá tệ", "hết cứu → quá tệ"],
+  [/(?<![\p{L}\p{N}])ch[aằ]m\s*(?:zn|c[aả]m)(?![\p{L}\p{N}])/giu, "chán nản", "chằm zn/cảm → chán nản"],
+  [/(?<![\p{L}\p{N}])(?:m[aã]i\s*keo|keo\s*l[yỳ])(?![\p{L}\p{N}])/giu, "rất đỉnh", "mãi keo → rất đỉnh"],
+  [/(?<![\p{L}\p{N}])over\s*h[oợ]p(?![\p{L}\p{N}])/giu, "rất hợp", "over hợp → rất hợp"],
+  [/(?<![\p{L}\p{N}])đ[iỉ]nh\s*n[oó]c(?![\p{L}\p{N}])/giu, "rất đỉnh", "đỉnh nóc → rất đỉnh"],
+  [/(?<![\p{L}\p{N}])g[aá]nh\s*c[oò]ng\s*l[uư]ng(?![\p{L}\p{N}])/giu, "diễn xuất rất tốt", "gánh còng lưng → diễn xuất rất tốt"],
+  [/(?<![\p{L}\p{N}])t[oớ]i\s*c[oô]ng\s*chuy[eệ]n(?![\p{L}\p{N}])/giu, "có vấn đề lớn", "tới công chuyện → có vấn đề lớn"],
+  [/(?<![\p{L}\p{N}])buff\s*b[aẩ]n(?![\p{L}\p{N}])/giu, "gian lận tương tác", "buff bẩn → gian lận tương tác"],
+];
+
+const SEP = "[^\\p{L}\\p{N}]*";
+const SEVERE_PROFANITY_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:(?:đ|d)${SEP}(?:c${SEP})?m{1,2}|đ${SEP}[iị]${SEP}t|đ${SEP}[eéèẻẽẹêếềểễệ]${SEP}o|c${SEP}[aăắằẳẵặ]${SEP}c|c${SEP}c|l${SEP}[oôồốổỗộ]${SEP}n|đ${SEP}[uụ]|c${SEP}[uú]${SEP}t|óc[\\s._-]*chó|chó[\\s._-]*đẻ|mất[\\s._-]*dạy|súc[\\s._-]*vật|đbrr|lũ[\\s._-]*ngu|ngu[\\s._-]*(?:vãi|vl|vcl|học|siêu)|rác[\\s._-]*rưởi|như[\\s._-]*(?:rác|c\\.?c|lồn|lon|cặc|cac)|lừa[\\s._-]*đảo)(?![\\p{L}\\p{N}])`,
+  "giu"
+);
+const INTENSIFIER_SLANG_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:v${SEP}c${SEP}l|v${SEP}k${SEP}l|v${SEP}l|vãi[\\s._-]*(?:chưởng|ò|nồi|lồn|đái)|vai[\\s._-]*(?:chuong|o|noi|lon))(?![\\p{L}\\p{N}])`,
+  "giu"
+);
+const PRAISE_FOR_SLANG_RE = /\b(hay|dinh|xin|dep|cuon|me|thich|ngon|chay|slay|cam dong|khoc|xuat sac|tuyet|hop|keo|dinh noc|ganh cong lung|an tuong|chat)\b/;
+
+/** Context-aware Gen Z slang & profanity detector: distinguishes praise intensifiers ("hay vcl") from real toxic abuse. */
+export function detectProfanity(text) {
+  const raw = String(text || "");
+  const f = fold(raw);
+  const severeHits = raw.match(SEVERE_PROFANITY_RE) || [];
+  const intensifierHits = raw.match(INTENSIFIER_SLANG_RE) || [];
+  const has_profanity = severeHits.length > 0 || intensifierHits.length > 0;
+  if (!has_profanity) return { has_profanity: false, is_toxic: false, is_praise_slang: false, reasons: [] };
+
+  const hasPraise = PRAISE_FOR_SLANG_RE.test(f);
+  const COMPLAINT_BAD_RE = /\b(loi|lag|giat|dung hinh|vang|tru tien|mat tien|hoan tien|bi hack|mat khau|khong xem|ko xem|chua xem|v502|e103|nhu cc|nhu lon|nhu cac|khong ai rep|chua rep)\b/;
+  const hasBad = EXPLICIT_NEG_RE.test(f) || COMPLAINT_BAD_RE.test(f) || NEG_EMOJI_RE.test(raw) || NEGATION_RE.test(f);
+  const is_praise_slang = severeHits.length === 0 && intensifierHits.length > 0 && hasPraise && !hasBad;
+  const is_toxic = !is_praise_slang;
+  const reasons = [];
+  if (severeHits.length) reasons.push(`từ ngữ tục / công kích (${[...new Set(severeHits)].slice(0, 3).join(", ")})`);
+  else if (is_toxic && intensifierHits.length) reasons.push(`ngôn từ bậy / bức xúc (${[...new Set(intensifierHits)].slice(0, 3).join(", ")})`);
+  return { has_profanity, is_toxic, is_praise_slang, reasons };
+}
+
 export function normalize(raw) {
   const pre = preprocess({ text: raw });
+  const prof = detectProfanity(pre.original);
   const changes = [];
   let s = pre.normalized;
+  // Expand multi-word Gen Z slang phrases before single-word lookup
+  for (const [re, rep, label] of SLANG_PHRASES) {
+    if (re.test(s)) {
+      s = s.replace(re, rep);
+      changes.push(label);
+    }
+  }
   // list each abbreviation that was expanded, for the "original vs normalised" view
   for (const w of pre.masked.split(" ")) { const core = w.toLowerCase().replace(/[.,!?…:;]+$/, ""); if (TEENCODE[core] && TEENCODE[core] !== core) changes.push(`${core} → ${TEENCODE[core]}`); }
   if (/(.)\1{3,}/.test(pre.masked)) changes.push("rút gọn ký tự kéo dài");
@@ -44,6 +101,14 @@ export function normalize(raw) {
     if (EXTRA_TEEN[core] && EXTRA_TEEN[core] !== core) { changes.push(`${w} → ${EXTRA_TEEN[core]}`); return w.toLowerCase().replace(core, EXTRA_TEEN[core]); }
     return w;
   }).join(" ");
+  if (prof.is_praise_slang) {
+    s = s.replace(INTENSIFIER_SLANG_RE, (m) => { changes.push(`${m} → rất (từ lóng khen)`); return "rất"; });
+  } else if (prof.is_toxic) {
+    let maskedToxic = false;
+    s = s.replace(SEVERE_PROFANITY_RE, () => { maskedToxic = true; return "[***]"; });
+    s = s.replace(INTENSIFIER_SLANG_RE, () => { maskedToxic = true; return "[***]"; });
+    if (maskedToxic) changes.push("che ngôn từ nhạy cảm");
+  }
   if (/([!?.])\1{1,}/.test(s)) { s = s.replace(/([!?.])\1{1,}/g, "$1"); changes.push("bỏ dấu câu lặp"); }
   const emojis = [...new Set(pre.original.match(/\p{Extended_Pictographic}️?/gu) || [])];
   for (const e of emojis) { const m = EMOJI[e] || EMOJI[e.replace(/️/, "")]; if (m) changes.push(`${e} → [${m}]`); }
@@ -52,6 +117,7 @@ export function normalize(raw) {
   const noDiacritics = pre.lang === "en" && /[a-z]{2,}/i.test(textOnly) && fold(textOnly) === textOnly.toLowerCase() && /\b(khong|duoc|minh|la|ma|tien|bi|cua|cho)\b/i.test(textOnly);
   return {
     pre,
+    prof,
     normalized: textOnly + (emojiText.length ? ` [${emojiText.join(", ")}]` : ""),
     changes: [...new Set(changes)],
     no_diacritics: noDiacritics,
@@ -65,12 +131,23 @@ const DEICTIC = /\b(cai do|cai kia|cai nay thi|vay con|the con|nhu tren|chuyen d
 // ("hay đến mức ngủ ngon trong rạp"), so the pair alone flags the comment for a person and stops an auto-reply.
 const IRONY_PRAISE = /\b(hay (qua|den|that|ghe|lam)|xuat sac|dinh (cao|that|cua chop)|tuyet voi|xin (that|qua|ghe)|chuan (that|qua|ghe)|cam on|dang (dong )?tien|sang tao|on dinh|logic|song dong|chu dao|nhanh (lam|ghe|that)|chuyen nghiep|nhiet tinh|than thien|hoan hao|10 diem|diem 10|muot( ma)?|bat ngo qua|kiet tac|ton trong tri tue|thanh cong|doc dao|sau sac|triet ly)\b/;
 const IRONY_BAD = /\b(ngu (ngon|gat|quen)|buon ngu|chua mat ngu|ru ngu|mot bieu cam|1 bieu cam|canh nhu (1|mot)|dien do|mat go|doan (truoc|duoc het|sach)|nhu game|game doi dau|kinh mo|xem quang cao|phi tien|tru tien|chua xem duoc|xoay vong|doi tiep|moi (co )?\d+ (ngay|tuan|thang)|thang diem 100|tran trong \d+ phut|thap nien 90|di ve som|nguoi minh ghet|chua hieu phim|lam phien luc minh an|khong rep|chua (ai )?(them )?rep|khong tra loi|khong hieu|chang hieu|doi lich|sub lech|hien 1 chu|vang ra|dung hinh|loi v502|loi e103|mua lai goi|tru 2 lan|hang xom)\b/;
-const GENUINE_RESOLVED = /\b(da het loi|het loi|xem duoc roi|da tat duoc|da kich hoat|da hoan tien|ngu khong duoc.*am anh|thuc trang dem|cay het|noi da ga|rung minh|nghe (di )?nghe lai|khoc)\b/;
+const GENUINE_RESOLVED = /\b(da het loi|het loi|xem duoc .{0,45} roi|xem duoc roi|da tat duoc|da kich hoat|da hoan tien|ngu khong duoc.*am anh|thuc trang dem|cay het|noi da ga|rung minh|nghe (di )?nghe lai|khoc)\b/;
 // chit-chat that never concerns the service (greetings, roll calls, weather, food), unless an issue word is present
 const CHITCHAT = /\b(chao (ca nha|moi nguoi|cac ban)|diem danh|an (trua|toi|sang) (mon )?gi|an gi chua|co mua khong|troi (dang )?(mua|nang|lanh|nong)|good (morning|night)|hello (ca nha|moi nguoi))\b/;
 const ISSUE_WORDS = /\b(loi|tien|thanh toan|goi|tap|app|ung dung|tai khoan|mat khau|giat|lag|ma giam|code|hoan|tru|ban quyen|lich|phat|dang nhap|ho tro)\b/;
 
+const MOCK_NEG_RE = /\b(that vong|gian|ghet|bat den|tru \d+ diem|che nha|che vi|ky cuc|ac qua|khong chiu noi|buc minh)\b/;
+const PLAYFUL_PRAISE_REASON_RE = /\b(chi co \d+ tap|co \d+ tap|ngan (qua|ngun)|da het( mat)? roi|het sach|lam phan 2|ra phan 2|phan 2 ngay|phan 2 le|cuon( muon xiu| qua| ghe)?|hap dan( muon xiu| qua)?|coi chua da|xem chua da|thuc (toi|den) \d+ gio|thuc trang dem|cay het|khoc sung( ca)? mat|khoc het nuoc mat|hay gi ma|sao khong ra \d+ tap|biet xem gi day|qua cuon|qua hay|hay qua muc|qua muc cho phep|khong xem duoc phim khac|sau do.*nhat( nheo)?|nang tieu chuan|tieu chuan.*tang|khong thoat ra duoc|khong quen duoc)\b/;
+const REAL_SERVICE_ISSUE_RE = /\b(loi|lag|giat|v502|e103|tru tien|mat tien|hoan tien|khong xem duoc|ko xem duoc|khong mo duoc|nut phat|khong ai rep|chua rep|bi hack|mat khau|quang cao|sub|phu de|am thanh|doi lich|sai lich|ban quyen|cat canh|do te|nham chan)\b/;
+
+/** Reverse sarcasm / playful mock-complaint ("quá thất vọng vì phim chỉ có 12 tập, cuốn muốn xỉu"). */
+export function playfulPraise(text) {
+  const f = fold(text);
+  return MOCK_NEG_RE.test(f) && PLAYFUL_PRAISE_REASON_RE.test(f) && !REAL_SERVICE_ISSUE_RE.test(f);
+}
+
 export const ironyPair = (text) => {
+  if (playfulPraise(text)) return false;
   const f = fold(text);
   if (!IRONY_PRAISE.test(f)) return false;
   if (GENUINE_RESOLVED.test(f) && !/[🙂🙃🤡🙄]/u.test(text)) return false;
@@ -80,6 +157,7 @@ export const ironyPair = (text) => {
 
 /** Layer 1 Sarcasm Suspicion Gate: praise words paired with contrast, numbers, quotes, sarcastic emoji, or length. */
 export function sarcasmSuspect(text) {
+  if (playfulPraise(text)) return false;
   const s = String(text || "");
   const f = fold(s);
   if (!IRONY_PRAISE.test(f)) return false;
@@ -100,14 +178,15 @@ const SPAM_RE = [
   /(zalo|ib|inbox).{0,25}(acc vip|gia re|ca do|ban acc|khuyen mai hot)/,
 ];
 const NEGATION_RE = /\b(khong|chua|chang|eo|deo|cha)\b/;
-const EXPLICIT_NEG_RE = /\b(xam|xam xi|nham|nham nhi|do te|phim do|chan ghe|chan qua|chan ngat|nhat nheo|gia tran|che nha|phi tien|te qua|te hai|te lam|qua te|qua do|that vong|cung do|vo nghia|nham chan)\b/;
+const EXPLICIT_NEG_RE = /\b(xam|xam xi|nham|nham nhi|do te|phim do|chan ghe|chan qua|chan ngat|nhat nheo|gia tran|che nha|phi tien|te qua|te hai|te lam|qua te|qua do|that vong|cung do|vo nghia|nham chan|phen|o de|het cuu|xu ca na|cham zn|cham cam|suong|cringe|flop|rac ruoi|nhu rac|nhu cc|nhu lon|nhu cac|kem chat luong|lo bich|xui xeo)\b/;
 const NEG_EMOJI_RE = /[😒🙄👎😡🤬😠😤🤮🤢😞💔]/u;
 const MIXED_CUE_RE = /\b(nhung|nhung ma|tuy nhien|cung duoc|tam on|duoc cai)\b/;
-const RESOLVED_RE = /\b(da het loi|het loi roi|da xem duoc|xem duoc roi|da fix|het lag|ok roi)\b/;
+const RESOLVED_RE = /\b(da het loi|het loi( roi)?|da xem duoc|xem duoc .{0,45} roi|xem duoc roi|da tat duoc|da fix|het lag|ok roi)\b/;
+const UNRESOLVED_NEG_RE = /\b(van bi|van thay|van loi|chua xem|khong xem|ko xem|khong mo|ko mo)\b/;
 
 // Step 3: Hard OTT keyword rules -> lock in technical/billing/security at confidence 0.92 without calling LLM
 export function hardOttRule(foldedText) {
-  if (RESOLVED_RE.test(foldedText)) return null;
+  if (RESOLVED_RE.test(foldedText) && !UNRESOLVED_NEG_RE.test(foldedText)) return null;
   if (/\b(tru tien (2|hai) lan|thanh toan (2|hai) lan)\b/.test(foldedText)) {
     return { topic: "billing_refund", sentiment: "negative", priority: "urgent", confidence: 0.92, rule: "luật cứng OTT: trừ tiền 2 lần" };
   }
@@ -128,6 +207,8 @@ export function hardOttRule(foldedText) {
 function hasSentimentConflict(rawText, norm, matchSentiment) {
   if (rawText.includes("🙃") || rawText.includes("🙂")) return true;
   if (ironyPair(`${rawText} ${norm.normalized}`) || sarcasmSuspect(rawText)) return true;
+  if (detectProfanity(rawText).is_toxic && matchSentiment !== "negative") return true;
+  if (playfulPraise(`${rawText} ${norm.normalized}`) && matchSentiment !== "positive") return true;
   const f = fold(`${rawText} ${norm.normalized}`);
   if (matchSentiment === "positive" && (NEGATION_RE.test(f) || EXPLICIT_NEG_RE.test(f) || NEG_EMOJI_RE.test(rawText))) return true;
   return false;
@@ -211,6 +292,8 @@ function compactSystemPrompt(track, shots, suspect = false) {
     `- Read real intent, not literal words. Vietnamese uses teencode and missing diacritics.\n` +
     `- Sarcasm (mỉa mai): praise ("hay", "xuất sắc", "kiệt tác", "đỉnh", "hoàn hảo", "cảm ơn", "sâu sắc", "điểm 10", "chuyên nghiệp") paired with a bad outcome (falling asleep, predictable, flat acting, 90s CGI, leaving early, not understanding, annoyed while eating, 10/100, no reply, errors) => is_sarcastic=true, sentiment="negative".\n` +
     `- Genuine praise with emotional impact or resolved issue (crying because touching, binge-watching, fixed error) => is_sarcastic=false, sentiment="positive".\n` +
+    `- Reverse sarcasm / playful mock-complaint ("quá thất vọng vì phim quá ngắn / chỉ có 12 tập, cuốn quá, bắt đền làm phần 2", "trừ 1 điểm vì làm thức tới 3h sáng", "Chê nha, phim hay quá mức cho phép làm mấy bộ phim xem sau đó thấy nhạt nhẽo hẳn đi") => literal_tone="complaint", actual_outcome="good", is_sarcastic=false, sentiment="positive".\n` +
+    `- is_ambiguous=true ONLY when comment is too short/vague/missing context ("cái đó thì sao?", "ok") or truly double-meaning. Clear questions about price/plan/schedule/runtime/subtitles MUST have is_ambiguous=false.\n` +
     `- Mixed praise + complaint ("xem cũng được nhưng đoạn cuối hụt hẫng") => sentiment="mixed".\n` +
     `- Spam/ads => topic="spam", unrelated chatter => topic="off_topic".\n` +
     (suspect ? SARCASM_CONTRASTIVE + "\n" : "") +
@@ -300,6 +383,10 @@ export function route(r, track = {}) {
   const escalate = a.escalate_topics || ["account_security", "copyright"];
   const review = a.review_topics || ["billing_refund"];
   if (r.needs_context && !r.is_spam) return { action: "HUMAN_REVIEW", action_rule: "AUTO005", action_reason: "thiếu ngữ cảnh: hỏi lại thay vì đoán (POL010)" };
+  if (r.is_toxic && !r.is_spam) {
+    if (r.is_off_topic) return { action: "ESCALATE", action_rule: "AUTO003", action_reason: "ngôn từ công kích / quấy rối: chuyển kiểm duyệt xử lý" };
+    return { action: "HUMAN_REVIEW", action_rule: "AUTO002", action_reason: "ngôn từ bức xúc / nhạy cảm: cần người xử lý khéo léo" };
+  }
   if (r.is_spam || r.is_off_topic) return { action: "IGNORE", action_rule: "AUTO004", action_reason: r.is_spam ? "spam: không phản hồi, lưu lý do" : "không liên quan: không phản hồi" };
   if (escalate.includes(r.topic) || (r.pii?.length && r.priority === "urgent")) return { action: "ESCALATE", action_rule: "AUTO003", action_reason: r.topic === "copyright" ? "pháp lý / bản quyền: chuyển nhóm chuyên trách" : "bảo mật / lộ dữ liệu cá nhân: chuyển nhóm chuyên trách" };
   if (review.includes(r.topic)) return { action: "HUMAN_REVIEW", action_rule: "AUTO002", action_reason: "thanh toán / hoàn tiền: luôn cần người xét" };
@@ -311,7 +398,7 @@ export function route(r, track = {}) {
 }
 
 // bump when the prompt or schema changes, so cached readings from the old prompt are not reused
-const LLM_PROMPT_VERSION = 3;
+const LLM_PROMPT_VERSION = 6;
 export function llmKey(item) {
   const g = item.grounding;
   return JSON.stringify([LLM_PROMPT_VERSION, String(item.text).trim().toLowerCase(), item.conversation_history || "", item.message_type === "reply",
@@ -321,8 +408,9 @@ export function llmKey(item) {
 // ---------- combine (5-step hybrid pipeline) ----------
 export async function analyze(item, track, ctx = {}) {
   const t0 = Date.now();
-  // Step 2: M1 normalisation, PII masking & spam detection (pure JS)
+  // Step 2: M1 normalisation, PII masking & spam/profanity detection (pure JS)
   const norm = normalize(item.text);
+  const prof = norm.prof || detectProfanity(item.text);
   const dup = ctx.spam?.check(item);
   const spam = spamSignals(item, norm, dup);
   const m = ctx.models;
@@ -344,8 +432,11 @@ export async function analyze(item, track, ctx = {}) {
   // Exact labelled memory hit
   const memo = m?.memory && !item.conversation_history && !DEICTIC.test(f0) ? m.memory.get(memoryKey(item.text)) : null;
   const memory_hit = memo && memo.message_id !== item.message_id ? memo : null;
-  // Layer 1 Sarcasm Suspicion Gate: never let fast tier shortcut past the LLM on suspected sarcasm.
-  const suspect = sarcasmSuspect(item.text);
+  // Layer 1 Sarcasm Suspicion Gate & Reverse Sarcasm check
+  const isResolved = RESOLVED_RE.test(foldedAll) && !UNRESOLVED_NEG_RE.test(foldedAll);
+  const isPlayfulPraise = playfulPraise(foldedAll) || playfulPraise(item.text);
+  const hasMockNegConflict = MOCK_NEG_RE.test(foldedAll) && /\b(hay|cuon|hap dan|dinh|tieu chuan|xuat sac|tuyet voi|me|thich)\b/.test(foldedAll);
+  const suspect = !isPlayfulPraise && !isResolved && !hasMockNegConflict && sarcasmSuspect(item.text);
   // Step 3b: Local Vector Cosine Similarity (paraphrase-multilingual-MiniLM-L12-v2)
   const g = item.grounding;
   let vec = ctx.precomputedVec || null;
@@ -372,7 +463,7 @@ export async function analyze(item, track, ctx = {}) {
 
   // Fast Naive Bayes very sure backstop
   const fastSure = nb && nb.topic[0]?.p >= 0.99 && nb.sentiment[0]?.p >= 0.99 && nb.priority[0]?.label !== "urgent"
-    && !ironyPair(item.text) && !suspect && !item.conversation_history && !(g && (g.mismatch || g.status === "unknown_episode"));
+    && !ironyPair(item.text) && !suspect && !isPlayfulPraise && !hasMockNegConflict && !prof.has_profanity && !item.conversation_history && !(g && (g.mismatch || g.status === "unknown_episode"));
 
   const llm_skipped = rule_final
     || (ottRule ? ottRule.rule : null)
@@ -416,17 +507,35 @@ export async function analyze(item, track, ctx = {}) {
   let sentiment = llm?.sentiment || ottRule?.sentiment || vector_hit?.sentiment || nbSent || "neutral";
   if (chitchat) { topic = "off_topic"; sentiment = "neutral"; }
   // irony is a complaint whatever label the model gave the literal words
-  const irony = ironyPair(`${item.text} ${norm.normalized}`);
-  const llmSarcastic = Boolean(llm?.is_sarcastic) || (llm?.literal_tone === "praise" && llm?.actual_outcome === "bad");
+  const irony = !isPlayfulPraise && !isResolved && ironyPair(`${item.text} ${norm.normalized}`);
+  const llmSarcastic = !isPlayfulPraise && !isResolved && (Boolean(llm?.is_sarcastic) || (llm?.literal_tone === "praise" && llm?.actual_outcome === "bad"));
   const is_sarcastic = llmSarcastic || irony;
   if (is_sarcastic && (sentiment === "positive" || sentiment === "neutral")) sentiment = "negative";
-  // Explicit Vietnamese negative slang / negative emoji guard: never mislabel clear complaints as positive
-  if (sentiment === "positive" && !MIXED_CUE_RE.test(foldedAll) && (EXPLICIT_NEG_RE.test(foldedAll) || NEG_EMOJI_RE.test(item.text))) {
+  const spamTopics = track.spam_topics || ["spam", "off_topic"];
+  // Explicit Vietnamese negative slang / negative emoji guard: never override when LLM confirmed actual_outcome === "good"
+  const allowNegGuard = !llm || llm.actual_outcome !== "good";
+  if (sentiment === "positive" && !isPlayfulPraise && !isResolved && !MIXED_CUE_RE.test(foldedAll) && (prof.is_toxic || (allowNegGuard && (EXPLICIT_NEG_RE.test(foldedAll) || NEG_EMOJI_RE.test(item.text))))) {
     sentiment = "negative";
+  }
+  if (isResolved && !prof.is_toxic && !spamTopics.includes(topic) && /\b(cam on|xem duoc|het loi|da tat duoc|de dung|ok roi)\b/.test(foldedAll)) {
+    sentiment = "positive";
+  }
+  if (topic === "copyright" && !/\b(vi pham|xam pham|kien|luat su|to cao|an cap|bao chi|cong an)\b/.test(foldedAll) && !prof.is_toxic) {
+    if (/\b(can gap|lien he|xin quyen|cho phep|hoi truong|trich doan)\b/.test(foldedAll) && !EXPLICIT_NEG_RE.test(foldedAll) && !NEG_EMOJI_RE.test(item.text)) {
+      sentiment = "neutral";
+    }
+  }
+  if (isPlayfulPraise && !prof.is_toxic && !spamTopics.includes(topic)) {
+    sentiment = "positive";
+  }
+  if (prof.is_toxic && sentiment === "neutral" && !spamTopics.includes(topic)) {
+    sentiment = "negative";
+  }
+  if (prof.is_praise_slang && !spamTopics.includes(topic) && sentiment === "neutral") {
+    sentiment = "positive";
   }
   let priority = ottRule?.priority || vector_hit?.priority || llm?.priority || nb?.priority[0]?.label || "low";
   if (memory_hit) ({ topic, sentiment, priority } = memory_hit);
-  const spamTopics = track.spam_topics || ["spam", "off_topic"];
 
   let contextTopic = null;
   if (needsContext && !llm && m && item.conversation_history) {
@@ -434,11 +543,15 @@ export async function analyze(item, track, ctx = {}) {
     if (contextTopic && topicIds.includes(contextTopic.label) && !spamTopics.includes(contextTopic.label)) topic = contextTopic.label; else contextTopic = null;
   }
 
-  // spam: rules OR model; never let a real complaint be swallowed by one weak signal
-  const is_spam = (spam.is_spam && (spam.content || spamTopics.includes(topic))) || (memory_hit ? memory_hit.is_spam === true || topic === "spam" : llm ? llm.topic === "spam" : topic === "spam" && (nb?.topic[0]?.p ?? 0) > 0.6);
+  // spam: rules OR model; never let a real complaint or playful praise be swallowed by off_topic/spam
+  const is_spam = !isPlayfulPraise && ((spam.is_spam && (spam.content || spamTopics.includes(topic))) || (memory_hit ? memory_hit.is_spam === true || topic === "spam" : llm ? llm.topic === "spam" : topic === "spam" && (nb?.topic[0]?.p ?? 0) > 0.6));
+  if (isPlayfulPraise && spamTopics.includes(topic)) {
+    topic = topicIds.includes("content_feedback") ? "content_feedback" : (track.topics.find((t) => !spamTopics.includes(t.id))?.id || topic);
+  }
   const is_off_topic = topic === "off_topic" && !needsContext;
   if (is_spam && !spamTopics.includes(topic)) topic = is_off_topic ? "off_topic" : "spam";
-  if (spamTopics.includes(topic)) { sentiment = llm?.sentiment && topic === "off_topic" ? llm.sentiment : "neutral"; }
+  if (spamTopics.includes(topic)) { sentiment = prof.is_toxic ? "negative" : llm?.sentiment && topic === "off_topic" ? llm.sentiment : "neutral"; }
+  if (isPlayfulPraise && !prof.is_toxic && !spamTopics.includes(topic)) sentiment = "positive";
 
   // confidence: agreement between tiers + each tier's own certainty
   const pNB = (list, label) => list?.find((x) => x.label === label)?.p ?? 0;
@@ -461,9 +574,11 @@ export async function analyze(item, track, ctx = {}) {
   confidence = Number(Math.min(0.99, confidence).toFixed(2));
 
   // ambiguity: explicit, with reasons a moderator can act on
+  const CLEAR_QUESTION_TOPICS = ["plan_pricing", "content_request", "schedule_release", "promotion"];
+  const isClearQuestion = CLEAR_QUESTION_TOPICS.includes(topic) && norm.words >= 5 && !needsContext && !is_sarcastic && !is_spam && !(item.grounding && (item.grounding.mismatch || item.grounding.status === "unknown_episode"));
   const amb = [];
   if (needsContext && !is_spam) amb.push(contextTopic ? `câu chỉ tham chiếu tin trước ("cái đó / cái kia"): chủ đề suy từ ngữ cảnh trước đó (${contextTopic.label})` : item.conversation_history ? `câu chỉ tham chiếu tin trước ("cái đó / cái kia"): cần đọc cả luồng` : `câu chỉ tham chiếu tin trước ("cái đó / cái kia") nhưng không có ngữ cảnh: cần hỏi lại`);
-  if (llm?.is_ambiguous) amb.push(llm.ambiguity_reason || "AI đánh giá là mơ hồ");
+  if (llm?.is_ambiguous && !(isClearQuestion && confidence >= 0.7)) amb.push(llm.ambiguity_reason || "AI đánh giá là mơ hồ");
   if (!is_spam && norm.words <= 3 && !ottRule) amb.push("quá ngắn, thiếu ngữ cảnh");
   if (is_sarcastic && !is_spam) amb.push(llmSarcastic ? "có dấu hiệu mỉa mai: lời khen nhưng ý chê" : "có thể mỉa mai: lời khen đi cùng một hệ quả xấu");
   if (item.grounding && !is_spam && (item.grounding.status === "unknown_episode" || item.grounding.mismatch)) amb.push(item.grounding.mismatch ? `nhắc phim khác bài đăng: ${item.grounding.mismatch}` : "không xác định được phim/tập trong catalog: cần hỏi lại (POL010)");
@@ -472,28 +587,51 @@ export async function analyze(item, track, ctx = {}) {
   if (!is_spam && confidence < 0.5) amb.push(`độ tin cậy thấp (${confidence})`);
   const is_ambiguous = amb.length > 0;
 
-  // Step 5: Pure JS M3 priority rule engine
+  // Step 5: Pure JS M3 priority rule engine (aligned with track.json priority_rules)
   const reasons = [];
   const ironyOverride = is_sarcastic && (llm ? llm.sentiment === "positive" : nbSent === "positive");
   if (ironyOverride) reasons.push(`${llm ? "AI" : "mô hình nhanh"} đọc là khen, nhưng lời khen đi cùng một hệ quả xấu: xếp tiêu cực (mỉa mai)`);
+  if (isPlayfulPraise && !prof.is_toxic) reasons.push("khen ngược: dùng từ chê đùa nhưng thực chất rất thích phim / mong phần tiếp theo");
+  if (isResolved && !prof.is_toxic) reasons.push("đã tự xử lý / hết lỗi: hạ mức ưu tiên thấp");
+  if (prof.is_toxic && prof.reasons.length) reasons.push(`Phát hiện ${prof.reasons.join("; ")}`);
   if (ottRule) reasons.push(ottRule.rule);
   const crisis = (track.escalation?.keywords || []).filter((k) => has(foldedAll, k));
+  const HIGH_BILLING_RE = /\b(chua kich hoat|khong kich hoat|chua len goi|tien da tru.*chua)\b/;
+  const HIGH_PLAYBACK_RE = /\be103\b/;
+  const HIGH_CS_RE = /\b(hai lan|2 lan|nhieu lan|chua duoc phan hoi|khong ai tra loi|that vong)\b/;
+  const COPYRIGHT_CRISIS_RE = /\b(vi pham|xam pham|kien|luat su|to cao|an cap|bao chi|cong an)\b/;
   if (spamTopics.includes(topic) || is_spam) {
     priority = "low";
     reasons.push("spam / không liên quan");
+  } else if (isResolved && !prof.is_toxic && !crisis.length) {
+    priority = "low";
   } else {
     const p = item.profile;
     const isVip = p && (p.is_vip || ["kol", "press", "media", "influencer", "vip"].includes(String(p.account_type || "").toLowerCase()) || p.followers >= 50_000);
+    const isHighIssue = sentiment === "negative" && (
+      topic === "account_security" ||
+      (topic === "billing_refund" && HIGH_BILLING_RE.test(foldedAll)) ||
+      (topic === "playback_error" && HIGH_PLAYBACK_RE.test(foldedAll)) ||
+      (topic === "customer_service" && HIGH_CS_RE.test(foldedAll))
+    );
     if (crisis.length && priority !== "urgent") {
       priority = "urgent";
       reasons.push(`từ khoá khủng hoảng: ${crisis.join(", ")}`);
-    } else if ((sentiment === "negative" && ["playback_error", "billing_refund", "account_security"].includes(topic)) || (isVip && ["negative", "mixed"].includes(sentiment))) {
+    } else if (topic === "copyright" && !COPYRIGHT_CRISIS_RE.test(foldedAll) && !prof.is_toxic) {
+      priority = "medium";
+      if (!reasons.length) reasons.push("liên hệ bản quyền / quyền chiếu: chuyển nhóm chuyên trách");
+    } else if (isHighIssue || (prof.is_toxic && ["playback_error", "billing_refund", "customer_service", "account_security"].includes(topic)) || (isVip && ["negative", "mixed"].includes(sentiment))) {
       if (LEVELS.indexOf(priority) < LEVELS.indexOf("high")) priority = "high";
       if (isVip && ["negative", "mixed"].includes(sentiment)) reasons.push(`người viết có ảnh hưởng (${p.account_type || "VIP"}, ${(p.followers || 0).toLocaleString("vi")} người theo dõi)`);
-      else if (!reasons.length) reasons.push(`khiếu nại tiêu cực thuộc nhóm ${topic}`);
-    } else if ((is_ambiguous || confidence < 0.75) && LEVELS.indexOf(priority) < LEVELS.indexOf("medium")) {
+      else if (!reasons.length) reasons.push(`khiếu nại ưu tiên cao thuộc nhóm ${topic}`);
+    } else if (!memory_hit && !ottRule && priority === "high" && !isHighIssue && !isVip && !prof.is_toxic) {
       priority = "medium";
-      reasons.push(is_ambiguous ? "ca mơ hồ: cần người trực kênh kiểm tra" : `độ tin cậy ${confidence} < 0.75`);
+    } else if ((sentiment === "negative" && ["playback_error", "billing_refund", "promotion", "spoiler", "schedule_release", "customer_service"].includes(topic)) || is_ambiguous || confidence < 0.75) {
+      if (isClearQuestion && !is_ambiguous && confidence >= 0.7) priority = "low";
+      else if (LEVELS.indexOf(priority) < LEVELS.indexOf("medium")) {
+        priority = "medium";
+        reasons.push(is_ambiguous ? "ca mơ hồ: cần người trực kênh kiểm tra" : sentiment === "negative" ? `khiếu nại mức trung bình thuộc nhóm ${topic}` : `độ tin cậy ${confidence} < 0.75`);
+      }
     }
     if (item.like_count >= 200 && sentiment === "negative" && priority !== "urgent") {
       priority = bump(priority);
@@ -502,11 +640,11 @@ export async function analyze(item, track, ctx = {}) {
   }
 
   // Step 4 self-learning: cache high-confidence non-ambiguous LLM outputs into VectorStore
-  if (llm && ctx.vectors?.ready && vec && confidence >= 0.88 && !is_ambiguous && !is_sarcastic && !is_spam) {
+  if (llm && ctx.vectors?.ready && vec && confidence >= 0.88 && !is_ambiguous && !is_sarcastic && !is_spam && !prof.is_toxic) {
     ctx.vectors.addLearned({ id: item.message_id, text: embedText, raw: item.text, vec, topic, sentiment, priority, confidence, is_ambiguous: false });
   }
 
-  const routing = route({ topic, sentiment, priority, confidence, is_spam, is_off_topic, is_sarcastic: is_sarcastic && !is_spam, is_ambiguous, needs_context: needsContext, pii: norm.pre.pii, crisis }, track);
+  const routing = route({ topic, sentiment, priority, confidence, is_spam, is_off_topic, is_sarcastic: is_sarcastic && !is_spam, is_toxic: prof.is_toxic, is_ambiguous, needs_context: needsContext, pii: norm.pre.pii, crisis }, track);
 
   return {
     message_id: item.message_id,
@@ -527,6 +665,9 @@ export async function analyze(item, track, ctx = {}) {
     confidence,
     is_ambiguous, ambiguity_reasons: amb,
     is_sarcastic,
+    is_toxic: prof.is_toxic,
+    has_profanity: prof.has_profanity,
+    toxic_reasons: prof.reasons,
     sarcasm_suspect: suspect,
     sarcasm_verified,
     tiers: {

@@ -54,6 +54,7 @@ services:
       - appdata:/app/data
       - ./tracks:/app/tracks         # edit track.json on the host, restart app to reload
       - ./datasets:/app/datasets     # re-run scripts/label-official.js on the host, restart app to reload
+      - ./data/official:/app/data/official:ro   # recorded official streams, needed by /api/replay
     depends_on:
       model-pull: { condition: service_completed_successfully }
 

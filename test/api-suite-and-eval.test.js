@@ -144,4 +144,41 @@ test("Dashboard API endpoints: test-suite, eval + baseline, data-quality, action
   assert.deepEqual(sheets.map((s) => s.sheet), ["KetQua", "TheoAction", "TheoPhimTap", "TheoChuDe"]);
   const rows = sheets[0].data;
   assert.ok(rows.some((r) => r[0] === "TEST_M01"));
+
+  // 5. M4 Batch upload (100 rows, auto-ID + retry dedupe) and separate CSV/XLSX/JSON exports
+  const sampleRes = await fetch(`${BASE}/api/batch/sample.csv`);
+  assert.equal(sampleRes.status, 200);
+  const sampleCsv = await sampleRes.text();
+  assert.ok(sampleCsv.split(/\r?\n/).filter(Boolean).length >= 50);
+
+  const lines = ["message_id,platform,content"];
+  for (let k = 1; k <= 98; k++) lines.push(`B${String(k).padStart(3, "0")},facebook,Phim hay quá tập ${k}`);
+  lines.push(",tiktok,Co ma giam gia nao hong ad"); // missing message_id -> auto-generated
+  lines.push("B001,facebook,Phim hay quá tập 1"); // retry duplicate -> flagged is_retry
+  const batchRes = await fetch(`${BASE}/api/batch/upload`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      filename: "batch-100.csv",
+      data: Buffer.from(lines.join("\n"), "utf8").toString("base64"),
+      use_llm: false,
+      add_to_live: false,
+    }),
+  });
+  assert.equal(batchRes.status, 200);
+  const batch = await batchRes.json();
+  assert.equal(batch.total, 100);
+  assert.equal(batch.unique_ids, 99);
+  assert.equal(batch.rows[98].message_id, "UPL_0099");
+  assert.equal(batch.rows[99].is_retry, true);
+
+  const bCsv = await fetch(`${BASE}/api/batch/${batch.batch_id}/export.csv`);
+  assert.equal(bCsv.status, 200);
+  assert.match(await bCsv.text(), /UPL_0099/);
+
+  const bXlsx = await fetch(`${BASE}/api/batch/${batch.batch_id}/export.xlsx`);
+  assert.equal(bXlsx.status, 200);
+  const bSheets = await readXlsxFile(Buffer.from(await bXlsx.arrayBuffer()));
+  assert.deepEqual(bSheets.map((s) => s.sheet), ["KetQua", "TheoAction", "TheoPhimTap", "TheoChuDe"]);
+  assert.equal(bSheets[0].data.length, 101); // 1 header + 100 rows
 });
