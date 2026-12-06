@@ -1,0 +1,116 @@
+// Load the organisers' tables (Social_Messages, Social_Posts, Social_Labels_Train, Social_Profiles)
+// from a folder of .csv / .xlsx / .json files and join them into pipeline items.
+// Column names are matched loosely so the real files can replace datasets/synthetic as-is.
+import fs from "node:fs";
+import path from "node:path";
+import { readSheet } from "read-excel-file/node";
+import { parseCsv } from "./ingest.js";
+import { fold } from "./pipeline/preprocess.js";
+
+const key = (h) => fold(String(h ?? "")).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+
+/** Read one table file into an array of objects with normalised (snake_case, no diacritics) keys. */
+export async function readTable(file) {
+  const ext = path.extname(file).toLowerCase();
+  let rows;
+  if (ext === ".xlsx") rows = await readSheet(fs.readFileSync(file));
+  else if (ext === ".json") {
+    const data = JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, ""));
+    const list = Array.isArray(data) ? data : data.items || data.data || data.rows || [];
+    return list.map((o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [key(k), v])));
+  } else rows = parseCsv(fs.readFileSync(file, "utf8").replace(/^﻿/, ""));
+  const [head, ...rest] = rows.filter((r) => r.some((c) => c !== null && c !== undefined && String(c).trim() !== ""));
+  const cols = head.map(key);
+  return rest.map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i] instanceof Date ? r[i].toISOString() : r[i] ?? ""])));
+}
+
+/** Find a table file in dir by a loose name match ("Social_Messages.xlsx", "social messages.csv", ...). */
+function findTable(dir, name) {
+  if (!fs.existsSync(dir)) return null;
+  const want = key(name);
+  const files = fs.readdirSync(dir).filter((f) => /\.(csv|xlsx|json)$/i.test(f) && !f.startsWith("_"));
+  return files.map((f) => path.join(dir, f)).find((f) => key(path.basename(f, path.extname(f))).includes(want)) || null;
+}
+
+const first = (o, names) => { for (const n of names) if (o[n] !== undefined && o[n] !== "") return o[n]; return undefined; };
+const bool = (v) => v === true || /^(true|1|yes|có|co|x)$/i.test(String(v ?? "").trim());
+
+const F = {
+  id: ["message_id", "msg_id", "comment_id", "id", "business_event_id"],
+  text: ["message_text", "text", "content", "message", "comment", "body", "noi_dung", "binh_luan"],
+  post: ["post_id", "postid", "bai_viet_id"],
+  author: ["profile_id", "user_id", "author_id", "account_id", "sender_id"],
+  time: ["created_at", "event_time", "timestamp", "time", "created_time", "thoi_gian"],
+  platform: ["platform", "source", "channel", "kenh", "nen_tang"],
+  parent: ["parent_message_id", "parent_id", "reply_to", "thread_id"],
+  topic: ["topic", "label_topic", "chu_de", "category", "main_topic"],
+  sentiment: ["sentiment", "label_sentiment", "cam_xuc"],
+  priority: ["priority", "label_priority", "uu_tien", "urgency", "muc_uu_tien"],
+  spam: ["is_spam", "spam", "la_spam"],
+  ambiguous: ["is_ambiguous", "ambiguous", "mo_ho"],
+};
+
+/** Turn one raw message row (table row or WebSocket payload) into a pipeline item. */
+export function toItem(m, ctx = {}) {
+  const posts = ctx.posts || new Map(), profiles = ctx.profiles || new Map(), labels = ctx.labels || new Map();
+  const id = String(first(m, F.id) ?? "");
+  const post = posts.get(String(first(m, F.post) ?? ""));
+  const prof = profiles.get(String(first(m, F.author) ?? ""));
+  const lab = labels.get(id);
+  return {
+    message_id: id,
+    text: String(first(m, F.text) ?? ""),
+    author: prof?.display_name || prof?.name || String(first(m, F.author) ?? ""),
+    platform: String(first(m, F.platform) || post?.platform || "facebook").toLowerCase(),
+    created_at: first(m, F.time) ? new Date(first(m, F.time)).toISOString() : undefined,
+    post_id: first(m, F.post),
+    post_context: post ? String(first(post, ["content", "post_content", "text", "caption", "title", "noi_dung"]) ?? "") : "",
+    parent_message_id: first(m, F.parent) || undefined,
+    like_count: Number(first(m, ["like_count", "likes", "reactions", "reaction_count"]) || 0),
+    is_retry: bool(m.is_retry),
+    profile: prof ? {
+      id: String(first(prof, F.author) ?? ""),
+      account_type: first(prof, ["account_type", "type", "loai_tai_khoan", "role"]) || "",
+      followers: Number(first(prof, ["follower_count", "followers", "so_nguoi_theo_doi"]) || 0),
+      verified: bool(first(prof, ["is_verified", "verified"])),
+      plan: first(prof, ["subscription_plan", "plan", "goi"]) || "",
+      account_age_days: Number(first(prof, ["account_age_days", "age_days"]) || 0) || undefined,
+    } : undefined,
+    expected: lab ? {
+      topic: first(lab, F.topic), sentiment: first(lab, F.sentiment) && String(first(lab, F.sentiment)).toLowerCase(),
+      priority: first(lab, F.priority) && String(first(lab, F.priority)).toLowerCase(),
+      is_spam: first(lab, F.spam) !== undefined ? bool(first(lab, F.spam)) : undefined,
+      is_ambiguous: first(lab, F.ambiguous) !== undefined ? bool(first(lab, F.ambiguous)) : undefined,
+    } : undefined,
+  };
+}
+
+/** Load a dataset folder. Returns { items, posts, profiles, labels, files }. */
+export async function loadDataset(dir) {
+  const files = Object.fromEntries(["Social_Messages", "Social_Posts", "Social_Labels_Train", "Social_Profiles"].map((n) => [n, findTable(dir, n)]));
+  if (!files.Social_Messages) throw new Error(`Không tìm thấy Social_Messages trong ${dir}`);
+  const load = async (n) => (files[n] ? readTable(files[n]) : []);
+  const [msgs, postRows, labelRows, profRows] = await Promise.all(["Social_Messages", "Social_Posts", "Social_Labels_Train", "Social_Profiles"].map(load));
+  const index = (rows, names) => new Map(rows.map((r) => [String(first(r, names) ?? ""), r]));
+  const ctx = { posts: index(postRows, F.post), profiles: index(profRows, F.author), labels: index(labelRows, F.id) };
+  const items = msgs.map((m) => toItem(m, ctx)).filter((it) => it.message_id && it.text);
+  return { items, ...ctx, files };
+}
+
+/**
+ * Deterministic stratified split of the labeled items: `tune` (few-shot pool / training) and `holdout` (evaluation only).
+ * Retry rows are collapsed first so the same message never lands on both sides.
+ */
+export function splitLabeled(items, { holdout = 0.2, by = "topic", seed = 7 } = {}) {
+  const uniq = [...new Map(items.filter((i) => i.expected?.topic).map((i) => [i.message_id, i])).values()];
+  const groups = new Map();
+  for (const it of uniq) { const g = it.expected[by]; groups.set(g, [...(groups.get(g) || []), it]); }
+  const h = (s) => { let x = seed; for (const c of s) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
+  const tune = [], test = [];
+  for (const list of groups.values()) {
+    const sorted = [...list].sort((a, b) => h(a.message_id) - h(b.message_id));
+    const k = Math.max(1, Math.round(sorted.length * holdout));
+    test.push(...sorted.slice(0, k)); tune.push(...sorted.slice(k));
+  }
+  return { tune, holdout: test };
+}

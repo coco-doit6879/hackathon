@@ -1,0 +1,210 @@
+// Social Intelligence pipeline (Bảng 1): M1 normalise + spam, M2 topic + sentiment, M3 priority + confidence + ambiguity.
+// Two tiers: Naive Bayes trained on Social_Labels_Train (fast, always available) and an LLM prompted with the
+// nearest labeled examples. Their agreement drives the confidence score and the "ambiguous" flag.
+import { z } from "zod";
+import { llmEnabled, structured } from "./llm.js";
+import { preprocess, fold, TEENCODE } from "./pipeline/preprocess.js";
+import { has } from "./pipeline/classify.js";
+
+const SENTIMENTS = ["positive", "neutral", "negative", "mixed"];
+const LEVELS = ["low", "medium", "high", "urgent"];
+const bump = (p, n = 1) => LEVELS[Math.min(LEVELS.length - 1, Math.max(0, LEVELS.indexOf(p) + n))];
+
+// ---------- M1: normalisation ----------
+const EMOJI = {
+  "😡": "tức giận", "🤬": "tức giận", "😤": "bực bội", "🙄": "chán", "👎": "chê", "😭": "buồn", "😢": "buồn",
+  "😍": "rất thích", "🥰": "yêu thích", "❤️": "yêu thích", "❤": "yêu thích", "👍": "khen / đồng ý", "🔥": "hào hứng", "😂": "buồn cười",
+  "🤔": "thắc mắc", "🙏": "mong / cảm ơn", "😅": "ngượng", "🤷": "không biết", "😳": "ngạc nhiên", "🙂": "cười nhạt (có thể mỉa mai)",
+};
+const EXTRA_TEEN = { mk: "mình", mik: "mình", wá: "quá", wa: "quá", bít: "biết", hok: "không", hem: "không", nhìu: "nhiều", iu: "yêu", ok: "ok", oki: "ok", hóng: "hóng", xỉu: "xỉu", trc: "trước", sr: "xin lỗi", pls: "làm ơn", ae: "anh em", ạd: "admin" };
+
+export function normalize(raw) {
+  const pre = preprocess({ text: raw });
+  const changes = [];
+  let s = pre.normalized;
+  // list each abbreviation that was expanded, for the "original vs normalised" view
+  for (const w of pre.masked.split(" ")) { const core = w.toLowerCase().replace(/[.,!?…:;]+$/, ""); if (TEENCODE[core] && TEENCODE[core] !== core) changes.push(`${core} → ${TEENCODE[core]}`); }
+  if (/(.)\1{3,}/.test(pre.masked)) changes.push("rút gọn ký tự kéo dài");
+  if (pre.pii.length) changes.push(`che thông tin cá nhân: ${pre.pii.join(", ")}`);
+  s = s.split(" ").map((w) => {
+    const core = w.toLowerCase().replace(/[.,!?…]+$/, "");
+    if (EXTRA_TEEN[core] && EXTRA_TEEN[core] !== core) { changes.push(`${w} → ${EXTRA_TEEN[core]}`); return w.toLowerCase().replace(core, EXTRA_TEEN[core]); }
+    return w;
+  }).join(" ");
+  if (/([!?.])\1{1,}/.test(s)) { s = s.replace(/([!?.])\1{1,}/g, "$1"); changes.push("bỏ dấu câu lặp"); }
+  const emojis = [...new Set(pre.original.match(/\p{Extended_Pictographic}️?/gu) || [])];
+  for (const e of emojis) { const m = EMOJI[e] || EMOJI[e.replace(/️/, "")]; if (m) changes.push(`${e} → [${m}]`); }
+  const emojiText = emojis.map((e) => EMOJI[e] || EMOJI[e.replace(/️/, "")]).filter(Boolean);
+  const textOnly = s.replace(/\p{Extended_Pictographic}️?/gu, "").replace(/\s+/g, " ").trim();
+  const noDiacritics = pre.lang === "en" && /[a-z]{2,}/i.test(textOnly) && fold(textOnly) === textOnly.toLowerCase() && /\b(khong|duoc|minh|la|ma|tien|bi|cua|cho)\b/i.test(textOnly);
+  return {
+    pre,
+    normalized: textOnly + (emojiText.length ? ` [${emojiText.join(", ")}]` : ""),
+    changes: [...new Set(changes)],
+    no_diacritics: noDiacritics,
+    words: textOnly.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length,
+  };
+}
+
+// ---------- M1: spam / duplicate tracking across the stream ----------
+const SPAM_RE = [/kiem tien/, /click (vao )?link/, /nha cai/, /nap dau/, /vay tien/, /tang (like|follow|sub)/, /ban (tai khoan|acc)/, /\.(xyz|top|click|vip)\b/, /khong can the chap/, /uy tin so 1/];
+export class SpamTracker {
+  constructor({ windowMin = 60, minAuthors = 3 } = {}) { this.seen = new Map(); this.windowMs = windowMin * 60e3; this.minAuthors = minAuthors; }
+  key(text) { return fold(text).replace(/[^a-z0-9]+/g, " ").trim(); }
+  check(item) {
+    const k = this.key(item.text);
+    if (k.length < 12) return { duplicate: false }; // "ok", "?" are not spam waves
+    const t = Date.parse(item.created_at || 0) || Date.now();
+    const rec = this.seen.get(k) || { hits: [] };
+    const recent = rec.hits.filter((h) => Math.abs(t - h.t) <= this.windowMs && h.id !== item.message_id);
+    const authors = new Set(recent.map((h) => h.author));
+    const sameAuthor = recent.some((h) => h.author === (item.profile?.id || item.author));
+    if (!rec.hits.some((h) => h.id === item.message_id)) rec.hits.push({ t, author: item.profile?.id || item.author, id: item.message_id });
+    this.seen.set(k, rec);
+    return { duplicate: authors.size + 1 >= this.minAuthors || sameAuthor, copies: recent.length + 1, authors: authors.size + 1, same_author_repeat: sameAuthor };
+  }
+}
+
+function spamSignals(item, norm, dup) {
+  const t = fold(item.text), reasons = [];
+  if (norm.pre.flags.isSpam || SPAM_RE.some((r) => r.test(t))) reasons.push("mẫu quảng cáo / lừa đảo");
+  if (norm.pre.urls.length) reasons.push("có đường link");
+  if (dup?.duplicate) reasons.push(dup.same_author_repeat ? "cùng tài khoản đăng lặp" : `cùng nội dung từ ${dup.authors} tài khoản trong 60 phút`);
+  const p = item.profile;
+  if (p && (p.account_type === "bot" || (p.followers < 50 && (p.account_age_days ?? 999) < 30))) reasons.push("tài khoản mới, gần như không có người theo dõi");
+  // a duplicate on its own is not spam (several real users can say "không xem được"): needs a second signal
+  const strong = reasons.includes("mẫu quảng cáo / lừa đảo") || (reasons.length >= 2 && !(reasons.length === 2 && reasons.includes("có đường link") && !dup?.duplicate && !p));
+  return { is_spam: strong, reasons };
+}
+
+// ---------- M2/M3: LLM tier ----------
+function schemaFor(track) {
+  const topics = track.topics.map((t) => t.id);
+  return z.object({
+    normalized_text: z.string().describe("the comment rewritten in standard Vietnamese: restore diacritics, expand teencode/abbreviations, keep meaning and tone; do not add information"),
+    topic: z.enum(topics),
+    secondary_topic: z.enum([...topics, "none"]),
+    sentiment: z.enum(SENTIMENTS),
+    priority: z.enum(LEVELS),
+    confidence: z.number().describe("0..1, how sure you are about topic+sentiment"),
+    is_spam: z.boolean(),
+    is_off_topic: z.boolean(),
+    is_sarcastic: z.boolean(),
+    is_ambiguous: z.boolean().describe("true if the comment alone does not allow a clear topic/sentiment (too short, missing context, could mean several things)"),
+    ambiguity_reason: z.string().describe("short Vietnamese reason, empty if not ambiguous"),
+    priority_reason: z.string().describe("one short Vietnamese sentence"),
+  });
+}
+
+async function llmTier(item, norm, track, neighbors) {
+  const topics = track.topics.map((t) => `- ${t.id}: ${t.label} (${t.description})`).join("\n");
+  const rules = Object.entries(track.priority_rules || {}).map(([k, v]) => `- ${k}: ${v}`).join("\n");
+  const shots = neighbors.map((e) => `- "${e.text}" -> topic=${e.expected.topic}, sentiment=${e.expected.sentiment}, priority=${e.expected.priority}`).join("\n");
+  const p = item.profile;
+  return structured({
+    schema: schemaFor(track),
+    effort: "low",
+    maxTokens: 1500,
+    system:
+      `You analyse social media comments about "${track.brand.name}" for the channel moderation team.\n` +
+      `Topics (pick the main one):\n${topics}\n\nPriority levels:\n${rules}\n\n` +
+      `Vietnamese social text uses teencode (ko=không, dc=được, j=gì, z=vậy, mk=mình), missing diacritics, emojis and sarcasm ("dịch vụ tuyệt vời ghê, 3 ngày chưa xem được 🙂" is negative). Read the intent.\n` +
+      `Use the post being commented on to resolve short comments. If the comment is still unclear, set is_ambiguous=true and keep confidence low instead of guessing.\n` +
+      `Spam = ads, scams, link farming, bot repetition -> topic "spam". Unrelated chatter -> topic "off_topic". Both get priority low.\n` +
+      (shots ? `\nMost similar labeled comments from this brand (follow the same labeling conventions):\n${shots}` : ""),
+    user:
+      `Platform: ${item.platform}\n` +
+      (item.post_context ? `Post: ${item.post_context}\n` : "") +
+      (p ? `Author: ${p.account_type || "user"}, ${p.followers} followers${p.verified ? ", verified" : ""}\n` : "") +
+      (item.like_count ? `Likes on comment: ${item.like_count}\n` : "") +
+      `Comment: ${norm.pre.masked}\nRule-normalized: ${norm.normalized}`,
+  });
+}
+
+// ---------- combine ----------
+export async function analyze(item, track, ctx = {}) {
+  const t0 = Date.now();
+  const norm = normalize(item.text);
+  const dup = ctx.spam?.check(item);
+  const spam = spamSignals(item, norm, dup);
+  const m = ctx.models;
+  const nb = m ? { topic: m.topic.predict(item.text), sentiment: m.sentiment.predict(item.text), priority: m.priority.predict(item.text) } : null;
+  const neighbors = m ? m.neighbors.search(`${item.text}`, 8, (r) => r.message_id === item.message_id) : [];
+
+  let llm = null, llm_error;
+  const useLLM = llmEnabled() && ctx.useLLM !== false && !(ctx.cascade && nb && nb.topic[0]?.p >= ctx.cascade && nb.sentiment[0]?.p >= ctx.cascade && !spam.reasons.length);
+  if (useLLM) { try { llm = await llmTier(item, norm, track, neighbors); } catch (e) { llm_error = e.message; } }
+
+  const topicIds = track.topics.map((t) => t.id);
+  const nbTopic = nb?.topic[0]?.label, nbSent = nb?.sentiment[0]?.label;
+  let topic = llm?.topic || (topicIds.includes(nbTopic) ? nbTopic : null) || track.topics.find((t) => t.fallback)?.id || topicIds[0];
+  let sentiment = llm?.sentiment || nbSent || "neutral";
+  let priority = llm?.priority || nb?.priority[0]?.label || "low";
+  const spamTopics = track.spam_topics || ["spam", "off_topic"];
+
+  // spam: rules OR model; never let a real complaint be swallowed by one weak signal
+  const is_spam = spam.is_spam || (llm ? llm.is_spam && !["negative", "mixed"].includes(llm.sentiment) : spamTopics.includes(topic) && (nb?.topic[0]?.p ?? 0) > 0.6);
+  const is_off_topic = llm?.is_off_topic || topic === "off_topic";
+  if (is_spam && !spamTopics.includes(topic)) topic = is_off_topic ? "off_topic" : "spam";
+  if (spamTopics.includes(topic)) { sentiment = llm?.sentiment && topic === "off_topic" ? llm.sentiment : "neutral"; }
+
+  // priority: model level, then transparent rule adjustments
+  const reasons = [];
+  if (llm?.priority_reason) reasons.push(llm.priority_reason);
+  const folded = fold(norm.normalized + " " + item.text);
+  const crisis = (track.escalation?.keywords || []).filter((k) => has(folded, k));
+  if (spamTopics.includes(topic) || is_spam) { priority = "low"; reasons.push("spam / không liên quan"); }
+  else {
+    if (crisis.length && priority !== "urgent") { priority = "urgent"; reasons.push(`từ khoá khủng hoảng: ${crisis.join(", ")}`); }
+    const p = item.profile;
+    const influential = p && (["kol", "press", "media", "influencer"].includes(String(p.account_type).toLowerCase()) || p.followers >= 50_000);
+    if (influential && ["negative", "mixed"].includes(sentiment) && priority !== "urgent") { priority = bump(priority); reasons.push(`người viết có ảnh hưởng (${p.account_type || "tài khoản lớn"}, ${p.followers.toLocaleString("vi")} người theo dõi)`); }
+    if (item.like_count >= 200 && sentiment === "negative" && priority !== "urgent") { priority = bump(priority); reasons.push(`bình luận được ${item.like_count} lượt thích`); }
+  }
+
+  // confidence: agreement between tiers + each tier's own certainty
+  const pNB = (list, label) => list?.find((x) => x.label === label)?.p ?? 0;
+  const agreeTopic = nb ? nbTopic === topic : null, agreeSent = nb ? nbSent === sentiment : null;
+  let confidence;
+  if (llm && nb) confidence = 0.45 * Math.min(1, llm.confidence) + 0.3 * pNB(nb.topic, topic) + 0.25 * pNB(nb.sentiment, sentiment);
+  else if (llm) confidence = Math.min(1, llm.confidence) * 0.9;
+  else if (nb) confidence = 0.6 * (nb.topic[0]?.p ?? 0) + 0.4 * (nb.sentiment[0]?.p ?? 0);
+  else confidence = 0.3;
+  if (is_spam && spam.is_spam) confidence = Math.max(confidence, 0.9);
+  confidence = Number(Math.min(0.99, confidence).toFixed(2));
+
+  // ambiguity: explicit, with reasons a moderator can act on
+  const amb = [];
+  if (llm?.is_ambiguous) amb.push(llm.ambiguity_reason || "AI đánh giá là mơ hồ");
+  if (!is_spam && norm.words <= 3 && !crisis.length) amb.push("quá ngắn, thiếu ngữ cảnh");
+  if (llm?.is_sarcastic) amb.push("có dấu hiệu mỉa mai");
+  if (nb && llm && agreeTopic === false && !is_spam) amb.push(`hai tầng phân loại khác nhau (AI: ${topic}, mô hình nhanh: ${nbTopic})`);
+  if (!is_spam && confidence < 0.5) amb.push(`độ tin cậy thấp (${confidence})`);
+  if (llm?.secondary_topic && llm.secondary_topic !== "none" && llm.secondary_topic !== topic && !amb.length && confidence < 0.7) amb.push(`có thể thuộc cả chủ đề ${llm.secondary_topic}`);
+
+  return {
+    message_id: item.message_id,
+    original: item.text,
+    normalized: llm?.normalized_text?.trim() || norm.normalized,
+    normalized_rules: norm.normalized,
+    normalization_changes: norm.changes,
+    pii: norm.pre.pii,
+    is_spam, is_off_topic: Boolean(is_off_topic),
+    spam_reasons: spam.reasons,
+    duplicate: dup?.duplicate ? { copies: dup.copies, authors: dup.authors } : null,
+    topic, topic_label: track.topics.find((t) => t.id === topic)?.label || topic,
+    secondary_topic: llm?.secondary_topic && llm.secondary_topic !== "none" ? llm.secondary_topic : null,
+    sentiment, priority, priority_reasons: [...new Set(reasons)],
+    confidence,
+    is_ambiguous: amb.length > 0, ambiguity_reasons: amb,
+    is_sarcastic: Boolean(llm?.is_sarcastic),
+    tiers: {
+      llm: llm ? { topic: llm.topic, sentiment: llm.sentiment, priority: llm.priority, confidence: llm.confidence } : null,
+      fast: nb ? { topic: nb.topic.slice(0, 3).map((x) => ({ ...x, p: Number(x.p.toFixed(2)) })), sentiment: nb.sentiment.slice(0, 2).map((x) => ({ ...x, p: Number(x.p.toFixed(2)) })), priority: nb.priority[0]?.label } : null,
+      neighbors: neighbors.slice(0, 4).map((n) => ({ message_id: n.message_id, text: n.text, topic: n.expected.topic, sentiment: n.expected.sentiment, score: n.score })),
+    },
+    engine: llm ? "llm+fast" : nb ? "fast" : "rules",
+    llm_error,
+    latency_ms: Date.now() - t0,
+  };
+}

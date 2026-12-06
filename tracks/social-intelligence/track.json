@@ -1,0 +1,31 @@
+{
+  "name": "Bảng 1 · Social Intelligence (LumaPlay)",
+  "aliases": ["social", "intelligence", "bang1", "bảng 1", "track_1", "lumaplay", "si"],
+  "description": "Phân tích bình luận Facebook / YouTube / TikTok: chuẩn hoá, lọc spam, chủ đề, cảm xúc, mức ưu tiên, độ tin cậy, ca mơ hồ.",
+  "mode": "analysis",
+  "dataset": "datasets/synthetic",
+  "brand": { "name": "LumaPlay", "voice": "Thân thiện, rõ ràng.", "pronoun": "bạn", "self": "LumaPlay", "signature": "— LumaPlay" },
+  "topics": [
+    { "id": "subscription_billing", "label": "Gói cước & thanh toán", "description": "giá gói, gia hạn, huỷ gói, trừ tiền, thanh toán, hoá đơn", "keywords": ["gói", "giá", "trừ tiền", "thanh toán", "gia hạn", "huỷ", "hủy", "nạp tiền", "hoá đơn", "momo", "thẻ", "premium", "basic", "family", "đắt"] },
+    { "id": "playback_quality", "label": "Chất lượng phát / xem", "description": "giật lag, không phát được, đứng hình, phụ đề lệch, mất tiếng, chất lượng hình, sập", "keywords": ["lag", "giật", "load", "quay vòng", "đứng hình", "phụ đề", "mất tiếng", "4k", "hình", "sập", "màn hình đen", "e-205", "không xem được"] },
+    { "id": "app_account", "label": "Ứng dụng & tài khoản", "description": "app văng, cập nhật, đăng nhập, OTP, bị hack, thiết bị, giao diện app", "keywords": ["app", "cập nhật", "update", "văng", "đăng nhập", "đăng xuất", "otp", "mật khẩu", "hack", "tài khoản", "thiết bị", "giao diện", "tải phim", "offline"] },
+    { "id": "content", "label": "Nội dung phim / chương trình", "description": "phim, tập mới, trailer, diễn viên, lồng tiếng, lịch chiếu, bản quyền, kiểm duyệt độ tuổi", "keywords": ["phim", "tập", "trailer", "diễn viên", "lồng tiếng", "chiếu", "bản quyền", "kết phim", "cắt cảnh", "top 10"] },
+    { "id": "promotion", "label": "Khuyến mãi & minigame", "description": "mã giảm giá, ưu đãi, minigame, trao giải, quà tặng", "keywords": ["mã", "khuyến mãi", "giảm", "minigame", "trúng", "giải", "ưu đãi", "tặng", "luma50", "chốt"] },
+    { "id": "customer_service", "label": "Chăm sóc khách hàng", "description": "phản hồi chậm, thái độ nhân viên, hotline, khiếu nại, khen hỗ trợ", "keywords": ["không ai trả lời", "hotline", "tổng đài", "nhân viên", "thái độ", "hỗ trợ", "khiếu nại", "inbox", "chăm sóc"] },
+    { "id": "general_feedback", "label": "Góp ý / cảm nhận chung", "description": "khen chê chung về LumaPlay, đề xuất tính năng, quảng cáo trong app", "keywords": ["ủng hộ", "nên thêm", "ước gì", "quảng cáo", "chúc mừng", "dịch vụ", "đổi app"], "fallback": true },
+    { "id": "spam", "label": "Spam / quảng cáo rác", "description": "quảng cáo, link lạ, kiếm tiền, cá cược, bán tài khoản, nội dung lặp từ tài khoản ảo", "keywords": ["kiếm tiền", "click link", "nhà cái", "vay tiền", "tăng follow", "bán tài khoản"] },
+    { "id": "off_topic", "label": "Không liên quan", "description": "nội dung không liên quan đến LumaPlay hay bài đăng", "keywords": ["bán điện thoại", "đi đà lạt", "trời mưa", "tìm người yêu"] }
+  ],
+  "spam_topics": ["spam", "off_topic"],
+  "priority_levels": ["urgent", "high", "medium", "low"],
+  "priority_rules": {
+    "urgent": "đe doạ pháp lý / báo chí, tài khoản bị chiếm, lộ dữ liệu, sập diện rộng, trừ tiền sai kèm doạ kiện",
+    "high": "mất tiền / trừ tiền sai, tiền nạp chưa kích hoạt, không được hỗ trợ nhiều ngày, gián đoạn lúc trực tiếp, cáo buộc gian lận, nội dung không phù hợp trẻ em",
+    "medium": "lỗi kỹ thuật của một người, phàn nàn dịch vụ, khuyến mãi không áp dụng được",
+    "low": "câu hỏi, khen, góp ý, hóng phim, spam, không liên quan"
+  },
+  "escalation": {
+    "keywords": ["kiện", "luật sư", "báo chí", "lên báo", "đăng lên báo", "công an", "lộ thông tin", "bị hack", "người lạ đăng nhập", "sập", "báo ngân hàng", "tẩy chay"],
+    "topics": []
+  }
+}

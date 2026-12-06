@@ -4,8 +4,12 @@
   "description": "AI Social Responder - hackathon framework",
   "scripts": {
     "start": "node src/server.js",
-    "eval": "node src/cli.js",
-    "new-track": "node src/new-track.js"
+    "eval": "node src/batch.js eval",
+    "new-track": "node src/new-track.js",
+    "batch": "node src/batch.js run",
+    "eval:reply": "node src/cli.js",
+    "gen-data": "node scripts/gen-synthetic.js",
+    "test": "node --test test/"
   },
   "keywords": [],
   "author": "",

@@ -1,6 +1,6 @@
 // Stage 1 - Preprocess: normalize Vietnamese social text, mask PII, detect spam & language.
 
-const TEENCODE = {
+export const TEENCODE = {
   ko: "không", k: "không", kh: "không", khong: "không", hok: "không", hk: "không",
   dc: "được", đc: "được", duoc: "được", dk: "được",
   sp: "sản phẩm", mn: "mọi người", mng: "mọi người", ad: "admin", ib: "inbox",
