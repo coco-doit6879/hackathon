@@ -3,7 +3,7 @@
 // Column names are matched loosely so the real files can replace datasets/synthetic as-is.
 import fs from "node:fs";
 import path from "node:path";
-import { readSheet } from "read-excel-file/node";
+import readXlsxFile, { readSheet } from "read-excel-file/node";
 import { parseCsv } from "./ingest.js";
 import { fold } from "./pipeline/preprocess.js";
 
@@ -37,7 +37,7 @@ export function parseTime(v) {
   if (v === undefined || v === null || v === "") return undefined;
   if (v instanceof Date) return v.toISOString();
   const s = String(v).trim();
-  const d = /^d{4}-d{2}-d{2}[ T]d{2}:d{2}(:d{2})?$/.test(s) ? new Date(s.replace(" ", "T") + "+07:00") : new Date(s);
+  const d = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(s) ? new Date(s.replace(" ", "T") + "+07:00") : new Date(s);
   return isNaN(d) ? undefined : d.toISOString();
 }
 
@@ -66,14 +66,19 @@ export function toItem(m, ctx = {}) {
   const post = posts.get(String(first(m, F.post) ?? ""));
   const prof = profiles.get(String(first(m, F.author) ?? ""));
   const lab = labels.get(id);
+  const film = (ctx.films || new Map()).get(String(first(m, ["film_id", "movie_id", "content_id"]) ?? post?.film_id ?? ""));
+  const created = parseTime(first(m, F.time));
+  const profAt = prof && parseTime(prof.profile_created_at);
   return {
     message_id: id,
     text: String(first(m, F.text) ?? ""),
-    author: prof?.display_name || prof?.name || String(first(m, F.author) ?? ""),
+    author: prof?.display_alias || prof?.display_name || prof?.name || String(first(m, F.author) ?? ""),
     platform: String(first(m, F.platform) || post?.platform || "facebook").toLowerCase(),
-    created_at: parseTime(first(m, F.time)),
+    created_at: created,
     post_id: first(m, F.post),
     post_context: post ? String(first(post, ["content", "post_content", "text", "caption", "title", "noi_dung"]) ?? "") : "",
+    film: film ? { film_id: film.film_id, title: film.title, access_tier: film.access_tier, genre: film.genre, content_type: film.content_type } : undefined,
+    film_context: filmContext(film, created),
     parent_message_id: first(m, F.parent) || undefined,
     like_count: Number(first(m, ["likes_count", "like_count", "likes", "reactions", "reaction_count"]) || 0),
     film_id: first(m, ["film_id", "movie_id", "content_id"]) || undefined,
@@ -87,7 +92,10 @@ export function toItem(m, ctx = {}) {
       followers: Number(first(prof, ["follower_count", "followers", "so_nguoi_theo_doi"]) || 0),
       verified: bool(first(prof, ["is_verified", "verified"])),
       plan: first(prof, ["subscription_plan", "plan", "goi"]) || "",
-      account_age_days: Number(first(prof, ["account_age_days", "age_days"]) || 0) || undefined,
+      account_age_days: Number(first(prof, ["account_age_days", "age_days"]) || 0) || (profAt && created ? Math.max(0, Math.floor((Date.parse(created) - Date.parse(profAt)) / 864e5)) : undefined),
+      followers_known: first(prof, ["follower_count", "followers", "so_nguoi_theo_doi"]) !== undefined,
+      is_brand: bool(prof.is_brand_account),
+      moderation_note: prof.moderation_note && prof.moderation_note !== "null" ? String(prof.moderation_note) : "",
       message_count: Number(first(prof, ["message_count"]) || 0) || undefined,
       max_repeat: Number(first(prof, ["max_repeat"]) || 0) || undefined,
     } : undefined,
@@ -100,14 +108,64 @@ export function toItem(m, ctx = {}) {
   };
 }
 
-/** Load a dataset folder. Returns { items, posts, profiles, labels, files }. */
+// ---------- organisers' reference packages (datasets/btc: Users + Films workbooks, all sheets) ----------
+const tableRows = (data) => {
+  const [head, ...rest] = data.filter((r) => r.some((c) => c !== null && c !== undefined && String(c).trim() !== ""));
+  const cols = (head || []).map(key);
+  return rest.map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i] instanceof Date ? r[i].toISOString() : r[i] ?? ""])));
+};
+/** Every sheet of every workbook in dir, keyed by snake_case sheet name ("social_profiles", "films", ...). */
+export async function loadReference(dir = process.env.REFERENCE_DIR || "datasets/btc") {
+  const out = {};
+  if (!fs.existsSync(dir)) return out;
+  for (const f of fs.readdirSync(dir).filter((f) => /\.xlsx$/i.test(f))) {
+    for (const s of await readXlsxFile(fs.readFileSync(path.join(dir, f)))) {
+      const k = key(s.sheet);
+      if (/readme|data_dictionary|dataset_profile|join_guide/.test(k)) continue;
+      out[k] = [...(out[k] || []), ...tableRows(s.data)];
+    }
+  }
+  return out;
+}
+
+/** Film id -> { title, genre, access_tier, episodes, schedule } for the LLM prompt and the dashboard. */
+function filmIndex(ref) {
+  const films = new Map();
+  for (const f of ref.films || []) films.set(String(f.film_id), { film_id: String(f.film_id), title: f.title, content_type: f.content_type, genre: [f.genre, f.subgenre].filter(Boolean).join(" / "), access_tier: f.access_tier, status: f.status, episodes: [], schedule: [] });
+  for (const e of ref.episodes || []) films.get(String(e.film_id))?.episodes.push(e);
+  for (const s of ref.schedule_history || []) films.get(String(s.film_id))?.schedule.push(s);
+  return films;
+}
+
+const vnTime = (v) => (v ? Date.parse(String(v).replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(v)) ? "" : "+07:00")) : NaN);
+
+/** Short Vietnamese description of a film as of `at`, using only the schedule rows still valid then. */
+export function filmContext(film, at) {
+  if (!film) return "";
+  const now = at ? Date.parse(at) : Date.now();
+  const live = film.schedule.filter((s) => vnTime(s.valid_from) <= now && !(vnTime(s.valid_to) <= now));
+  const next = live.filter((s) => vnTime(s.scheduled_release_at) > now).sort((a, b) => vnTime(a.scheduled_release_at) - vnTime(b.scheduled_release_at))[0];
+  const changed = film.schedule.filter((s) => s.valid_to && vnTime(s.valid_to) <= now).length;
+  const out = film.episodes.filter((e) => vnTime(e.available_from) <= now).length;
+  return `Phim "${film.title}" (${film.content_type === "series" ? "phim bộ" : "phim lẻ"}, ${film.genre}, gói ${film.access_tier}, ${film.status})` +
+    (film.episodes.length ? `; đã phát ${out}/${film.episodes.length} tập` : "") +
+    (next ? `; tập kế tiếp ${next.episode_id} theo lịch hiện hành: ${next.scheduled_release_at}` : "") +
+    (changed ? `; lịch đã từng thay đổi ${changed} lần` : "");
+}
+
+/** Load a dataset folder. Returns { items, posts, profiles, labels, films, files }. */
 export async function loadDataset(dir) {
   const files = Object.fromEntries(["Social_Messages", "Social_Posts", "Social_Labels_Train", "Social_Profiles"].map((n) => [n, findTable(dir, n)]));
   if (!files.Social_Messages) throw new Error(`Không tìm thấy Social_Messages trong ${dir}`);
   const load = async (n) => (files[n] ? readTable(files[n]) : []);
   const [msgs, postRows, labelRows, profRows] = await Promise.all(["Social_Messages", "Social_Posts", "Social_Labels_Train", "Social_Profiles"].map(load));
   const index = (rows, names) => new Map(rows.map((r) => [String(first(r, names) ?? ""), r]));
-  const ctx = { posts: index(postRows, F.post), profiles: index(profRows, F.author), labels: index(labelRows, F.id) };
+  const ref = await loadReference();
+  // organiser profiles (profile_created_at, is_brand_account, moderation_note) merged under our derived activity stats
+  const profiles = index(profRows, F.author);
+  for (const r of ref.social_profiles || []) { const id = String(r.social_user_id); profiles.set(id, { ...r, ...(profiles.get(id) || {}) }); }
+  const reference = Object.fromEntries(Object.entries(ref).map(([k, v]) => [k, v.length]));
+  const ctx = { posts: index(postRows, F.post), profiles, labels: index(labelRows, F.id), films: filmIndex(ref), reference };
   const items = msgs.map((m) => toItem(m, ctx)).filter((it) => it.message_id && it.text);
   return { items, ...ctx, files };
 }

@@ -24,7 +24,7 @@ const OUT = arg("out", "out");
 const CONC = Number(arg("concurrency", process.env.LLM_CONCURRENCY || 3));
 fs.mkdirSync(OUT, { recursive: true });
 
-const FIELDS = ["message_id", "platform", "created_at", "original", "normalized", "is_spam", "is_off_topic", "topic", "topic_label", "sentiment", "priority", "confidence", "is_ambiguous", "ambiguity_reasons", "priority_reasons", "spam_reasons", "is_retry", "engine"];
+const FIELDS = ["message_id", "platform", "created_at", "original", "normalized", "is_spam", "is_off_topic", "topic", "topic_label", "sentiment", "priority", "confidence", "is_ambiguous", "ambiguity_reasons", "priority_reasons", "spam_reasons", "action", "action_rule", "action_reason", "film_id", "film_title", "is_retry", "engine"];
 const csvCell = (v) => { const s = Array.isArray(v) ? v.join(" | ") : v === undefined || v === null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const toCsv = (rows) => "﻿" + [FIELDS.join(","), ...rows.map((r) => FIELDS.map((f) => csvCell(r[f])).join(","))].join("\n") + "\n";
 

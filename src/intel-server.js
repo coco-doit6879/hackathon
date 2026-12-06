@@ -78,7 +78,8 @@ const view = (rec) => {
   const r = rec.result, it = rec.item;
   return {
     message_id: r.message_id, platform: it.platform, created_at: it.created_at, author: it.author, likes: it.like_count, post_id: it.post_id, film_id: it.film_id,
-    message_type: it.message_type, conversation_history: it.conversation_history,
+    message_type: it.message_type, conversation_history: it.conversation_history, film_title: r.film_title, film_context: it.film_context,
+    action: r.action, action_rule: r.action_rule, action_reason: r.action_reason,
     original: r.original, normalized: r.normalized, normalization_changes: r.normalization_changes,
     topic: r.topic, topic_label: r.topic_label, sentiment: r.sentiment, priority: r.priority, confidence: r.confidence,
     is_spam: r.is_spam, is_off_topic: r.is_off_topic, is_ambiguous: r.is_ambiguous, ambiguity_reasons: r.ambiguity_reasons,
@@ -107,7 +108,7 @@ function latestEval() {
   const r = JSON.parse(fs.readFileSync(files.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0], "utf8"));
   return { engine: r.engine, tune: r.tune, holdout: r.holdout, created_at: r.created_at, variants: Object.fromEntries(Object.entries(r.variants).map(([k, v]) => [k, { topic: v.topic.accuracy, topic_f1: v.topic.macro_f1, sentiment: v.sentiment.accuracy, priority: v.priority.accuracy, spam: v.spam.accuracy, ms: v.avg_latency_ms }])) };
 }
-const CSV_FIELDS = ["message_id", "platform", "created_at", "original", "normalized", "is_spam", "is_off_topic", "topic", "topic_label", "sentiment", "priority", "confidence", "is_ambiguous", "ambiguity_reasons", "priority_reasons", "spam_reasons", "engine", "stage"];
+const CSV_FIELDS = ["message_id", "platform", "created_at", "original", "normalized", "is_spam", "is_off_topic", "topic", "topic_label", "sentiment", "priority", "confidence", "is_ambiguous", "ambiguity_reasons", "priority_reasons", "spam_reasons", "action", "action_rule", "action_reason", "film_id", "film_title", "engine", "stage"];
 const cell = (v) => { const s = Array.isArray(v) ? v.join(" | ") : v === undefined || v === null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
 // ---------- routes ----------

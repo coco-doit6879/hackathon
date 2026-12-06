@@ -119,10 +119,29 @@ async function llmTier(item, norm, track, neighbors) {
       (item.post_context ? `Post: ${item.post_context}\n` : "") +
       (item.conversation_history ? `Earlier in this thread: ${item.conversation_history}\n` : "") +
       (item.message_type === "reply" && !item.conversation_history ? `This is a reply to another comment (not shown).\n` : "") +
-      (p ? `Author: ${p.account_type || "user"}, ${p.followers} followers${p.verified ? ", verified" : ""}\n` : "") +
+      (item.film_context ? `Film this post is about (official catalog): ${item.film_context}\n` : "") +
+      (p && (p.followers_known !== false || p.is_brand) ? `Author: ${p.is_brand ? "official brand account" : p.account_type || "user"}${p.followers_known !== false ? `, ${p.followers} followers` : ""}${p.verified ? ", verified" : ""}\n` : "") +
+      (p?.moderation_note ? `Moderator note on author: ${p.moderation_note}\n` : "") +
       (item.like_count ? `Likes on comment: ${item.like_count}\n` : "") +
       `Comment: ${norm.pre.masked}\nRule-normalized: ${norm.normalized}`,
   });
+}
+
+// ---------- routing per the organisers' Automation_Policy (AUTO001-005) ----------
+// Our topics mapped onto the policy vocabulary: legal = copyright, security = account_security,
+// payment/refund = billing_refund, complaint = any negative non-spam comment, irrelevant = off_topic.
+export function route(r, track = {}) {
+  const a = track.automation || {};
+  const threshold = a.auto_reply_threshold ?? 0.9;
+  const escalate = a.escalate_topics || ["account_security", "copyright"];
+  const review = a.review_topics || ["billing_refund"];
+  if (r.is_spam || r.is_off_topic) return { action: "IGNORE", action_rule: "AUTO004", action_reason: r.is_spam ? "spam: không phản hồi, lưu lý do" : "không liên quan: không phản hồi" };
+  if (escalate.includes(r.topic) || (r.pii?.length && r.priority === "urgent")) return { action: "ESCALATE", action_rule: "AUTO003", action_reason: r.topic === "copyright" ? "pháp lý / bản quyền: chuyển nhóm chuyên trách" : "bảo mật / lộ dữ liệu cá nhân: chuyển nhóm chuyên trách" };
+  if (review.includes(r.topic)) return { action: "HUMAN_REVIEW", action_rule: "AUTO002", action_reason: "thanh toán / hoàn tiền: luôn cần người xét" };
+  if (r.sentiment === "negative" || r.sentiment === "mixed") return { action: "HUMAN_REVIEW", action_rule: "AUTO002", action_reason: "khiếu nại: cần người xét ngữ cảnh" };
+  if (r.is_ambiguous) return { action: "HUMAN_REVIEW", action_rule: "AUTO005", action_reason: "mơ hồ: hỏi lại thay vì đoán (POL010)" };
+  if (r.confidence < threshold) return { action: "HUMAN_REVIEW", action_rule: "AUTO005", action_reason: `độ tin cậy ${r.confidence} < ${threshold}` };
+  return { action: "AUTO_REPLY", action_rule: "AUTO001", action_reason: `độ tin cậy ${r.confidence} ≥ ${threshold}, rủi ro thấp` };
 }
 
 // ---------- combine ----------
@@ -192,8 +211,12 @@ export async function analyze(item, track, ctx = {}) {
   if (!is_spam && confidence < 0.5) amb.push(`độ tin cậy thấp (${confidence})`);
   if (llm?.secondary_topic && llm.secondary_topic !== "none" && llm.secondary_topic !== topic && !amb.length && confidence < 0.7) amb.push(`có thể thuộc cả chủ đề ${llm.secondary_topic}`);
 
+  const routing = route({ topic, sentiment, priority, confidence, is_spam, is_off_topic, is_ambiguous: amb.length > 0, pii: norm.pre.pii, crisis }, track);
+
   return {
     message_id: item.message_id,
+    film_id: item.film?.film_id || item.film_id || null, film_title: item.film?.title || null,
+    ...routing,
     original: item.text,
     normalized: llm?.normalized_text?.trim() || norm.normalized,
     normalized_rules: norm.normalized,
