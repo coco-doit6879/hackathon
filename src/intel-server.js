@@ -16,6 +16,10 @@ import { detectHotspots } from "./hotspots.js";
 import { digest, writeBrief } from "./brief.js";
 import { wordEvidence } from "./textmodel.js";
 import { llmEnabled, model, provider, llmStatus } from "./llm.js";
+import { loadCases, runApiTestSuite, saveTestReport, formatTestReportMarkdown, formatTestReportCsv } from "./api-test-runner.js";
+import { inspectDataQuality, formatDataQualityMarkdown } from "./data-quality.js";
+import { listEvalDatasets, runEvaluation, compareWithBaseline, saveJson, readJson } from "./eval-engine.js";
+import { buildXlsx } from "./xlsx.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const track = loadTrack(process.env.TRACK && !/^[123]$/.test(process.env.TRACK) ? process.env.TRACK : "social");
@@ -25,6 +29,7 @@ const BATCH_SIZE = Math.max(1, Math.min(10, Number(process.env.LLM_BATCH_SIZE ||
 const BATCH_WAIT_MS = Number(process.env.LLM_BATCH_WAIT_MS || 100);
 const INGEST_CONC = Math.max(1, Math.min(32, Number(process.env.INGEST_CONCURRENCY || 16)));
 const STORE = path.resolve(ROOT, process.env.INTEL_DIR || "data/intel");
+const OUT_DIR = path.resolve(ROOT, process.env.OUT_DIR || "out");
 fs.mkdirSync(STORE, { recursive: true });
 const RESULTS = path.join(STORE, "results.jsonl");
 
@@ -218,10 +223,16 @@ function explain(rec) {
   return { topic: r.topic, sentiment: r.sentiment, topic_words: wordEvidence(models.topic, t, r.topic), sentiment_words: wordEvidence(models.sentiment, t, r.sentiment) };
 }
 // ---------- views ----------
+function episodeOf(rec) {
+  if (rec.result.grounding?.episode_number) return Number(rec.result.grounding.episode_number);
+  const m = String(rec.result.normalized || rec.item.text || "").match(/\btập\s*(\d{1,3})\b/i);
+  return m ? Number(m[1]) : null;
+}
 const view = (rec) => {
   const r = rec.result, it = rec.item;
   return {
     message_id: r.message_id, platform: it.platform, created_at: it.created_at, author: it.author, likes: it.like_count, post_id: it.post_id, film_id: it.film_id,
+    episode_number: episodeOf(rec),
     message_type: it.message_type, conversation_history: it.conversation_history, film_title: r.film_title, film_context: it.film_context,
     action: r.action, action_rule: r.action_rule, action_reason: r.action_reason, grounding: r.grounding,
     original: r.original, normalized: r.normalized, normalization_changes: r.normalization_changes,
@@ -233,15 +244,40 @@ const view = (rec) => {
 };
 const all = () => [...results.values()];
 function summary() {
-  const list = all().map((x) => x.result);
+  const recs = all();
+  const list = recs.map((x) => x.result);
   const count = (f) => list.reduce((m, r) => ((m[f(r)] = (m[f(r)] || 0) + 1), m), {});
   const matrix = {};
-  for (const r of list) { if (r.is_spam) continue; (matrix[r.topic] ||= { positive: 0, neutral: 0, negative: 0, mixed: 0 })[r.sentiment]++; }
-  const labeled = all().filter((x) => x.item.expected?.topic && x.stage === "final");
+  const filmsMap = new Map();
+  for (const rec of recs) {
+    const r = rec.result;
+    if (r.is_spam) continue;
+    (matrix[r.topic] ||= { positive: 0, neutral: 0, negative: 0, mixed: 0 })[r.sentiment]++;
+    const fid = r.film_id || rec.item.film_id;
+    if (!fid || r.is_off_topic) continue;
+    const f = filmsMap.get(fid) || { film_id: fid, film_title: r.film_title || fid, total: 0, negative: 0, mixed: 0, neutral: 0, positive: 0, urgent_high: 0, epMap: new Map() };
+    f.total++;
+    f[r.sentiment] = (f[r.sentiment] || 0) + 1;
+    if (r.priority === "urgent" || r.priority === "high") f.urgent_high++;
+    const ep = episodeOf(rec);
+    if (ep) {
+      const e = f.epMap.get(ep) || { episode: ep, count: 0, negative: 0 };
+      e.count++;
+      if (r.sentiment === "negative" || r.sentiment === "mixed") e.negative++;
+      f.epMap.set(ep, e);
+    }
+    filmsMap.set(fid, f);
+  }
+  const by_film = [...filmsMap.values()]
+    .sort((a, b) => b.total - a.total || b.negative - a.negative)
+    .slice(0, 12)
+    .map(({ epMap, ...f }) => ({ ...f, episodes: [...epMap.values()].sort((a, b) => b.count - a.count).slice(0, 5) }));
+  const labeled = recs.filter((x) => x.item.expected?.topic && x.stage === "final");
   const acc = (k) => labeled.length ? labeled.filter((x) => x.result[k] === x.item.expected[k]).length / labeled.length : null;
   return {
     total: list.length, spam: list.filter((r) => r.is_spam).length, off_topic: list.filter((r) => r.is_off_topic).length, ambiguous: list.filter((r) => r.is_ambiguous).length,
-    by_priority: count((r) => r.priority), by_sentiment: count((r) => r.sentiment), by_topic: count((r) => r.topic), matrix,
+    by_priority: count((r) => r.priority), by_sentiment: count((r) => r.sentiment), by_topic: count((r) => r.topic), by_action: count((r) => r.action),
+    matrix, by_film,
     avg_confidence: list.length ? Number((list.reduce((s, r) => s + r.confidence, 0) / list.length).toFixed(2)) : null,
     live_accuracy: labeled.length ? { n: labeled.length, topic: acc("topic"), sentiment: acc("sentiment"), priority: acc("priority") } : null,
   };
@@ -273,30 +309,34 @@ const routes = {
     actions: all().reduce((m, x) => ((m[x.result.action] = (m[x.result.action] || 0) + 1), m), {}),
   }),
   "GET /api/items": ({ query }) => {
-    const v = query.get("view") || "priority", q = (query.get("q") || "").toLowerCase(), topic = query.get("topic"), sent = query.get("sentiment"), limit = Number(query.get("limit") || 200);
+    const v = query.get("view") || "priority", q = (query.get("q") || "").toLowerCase(), topic = query.get("topic"), sent = query.get("sentiment"), action = query.get("action"), filmId = query.get("film_id"), limit = Number(query.get("limit") || 200);
     let list = all();
     if (v === "priority") list = list.filter((x) => !x.result.is_spam && !x.result.is_off_topic);
     if (v === "ambiguous") list = list.filter((x) => x.result.is_ambiguous);
     if (v === "spam") list = list.filter((x) => x.result.is_spam || x.result.is_off_topic);
     if (topic) list = list.filter((x) => x.result.topic === topic);
     if (sent) list = list.filter((x) => x.result.sentiment === sent);
+    if (action) list = list.filter((x) => x.result.action === action);
+    if (filmId) list = list.filter((x) => (x.result.film_id || x.item.film_id) === filmId);
     if (q) list = list.filter((x) => `${x.result.message_id} ${x.result.original} ${x.result.normalized} ${x.result.film_id || ""} ${x.result.film_title || ""}`.toLowerCase().includes(q));
     list.sort(v === "priority" ? (a, b) => RANK[a.result.priority] - RANK[b.result.priority] || b.result.confidence - a.result.confidence || String(b.item.created_at).localeCompare(String(a.item.created_at)) : (a, b) => String(b.received_at).localeCompare(String(a.received_at)));
     return { total: list.length, items: list.slice(0, limit).map(view) };
   },
   "GET /api/items/:id": ({ id }) => { const r = results.get(id); if (!r) throw Object.assign(new Error("not found"), { code: 404 }); return { ...view(r), detail: r.result, explain: explain(r) }; },
-  // analyse one comment now (demo / organiser cases). body: {text} or {message_id} [+ post_id, social_user_id, platform, conversation_history]
+  // analyse one comment now (demo / organiser cases / API test suite). body: {text} or {message_id} [+ post_id, film_id, social_user_id, platform, conversation_history, use_llm, persist]
   "POST /api/analyze": async ({ body }) => {
     let item;
     if (body.message_id && !body.text) item = ds.items.find((i) => i.message_id === body.message_id) || results.get(body.message_id)?.item;
     if (!item && body.message_id && !body.text) throw Object.assign(new Error(`message_id ${body.message_id} không có trong dữ liệu`), { code: 404 });
-    item ||= toItem({ message_id: body.message_id || `DEMO_${Date.now().toString(36)}`, content: body.text, platform: body.platform || "facebook", post_id: body.post_id, social_user_id: body.social_user_id, conversation_history: body.conversation_history, created_at: body.created_at || new Date().toISOString() }, ds);
+    item ||= toItem({ message_id: body.message_id || `DEMO_${Date.now().toString(36)}`, content: body.text, platform: body.platform || "facebook", post_id: body.post_id, film_id: body.film_id, social_user_id: body.social_user_id, conversation_history: body.conversation_history, created_at: body.created_at || new Date().toISOString() }, ds);
     manualActive++;
     let r;
-    try { r = await analyze(item, track, { models, spam, llmCache, vectors }); }
+    try { r = await analyze(item, track, { models, spam, llmCache, vectors, useLLM: body.use_llm }); }
     finally { manualActive--; schedulePump(); }
-    save({ result: r, item, source: "manual", stage: "final", received_at: new Date().toISOString() });
-    return { ...view(results.get(r.message_id)), detail: r, explain: explain(results.get(r.message_id)) };
+    const persist = body.persist !== false;
+    const rec = { result: r, item, source: persist ? "manual" : "api-test", stage: "final", received_at: new Date().toISOString() };
+    if (persist) save(rec);
+    return { ...view(rec), detail: r, explain: explain(rec) };
   },
   "POST /api/queue/clear": () => { const cleared = queue.length; queue.length = 0; return { cleared }; },
   // run the whole dataset (or N rows) through the queue
@@ -333,9 +373,69 @@ const routes = {
     const now = Math.max(...items.map((i) => Date.parse(i.input.created_at) || 0), 0) || Date.now();
     return sentimentTrend(items, { hours: Number(query.get("hours") || 24), tzOffset: Number(query.get("tz") || -420), now });
   },
+  // ---------- API Test Suite (mentor cases + real /api/analyze calls) ----------
+  "GET /api/test-suite": () => {
+    const casesFile = path.join(ROOT, "test/cases/mentor-cases.json");
+    const raw = fs.existsSync(casesFile) ? JSON.parse(fs.readFileSync(casesFile, "utf8")) : { description: "", cases: [] };
+    const cases = Array.isArray(raw) ? raw : raw.cases || [];
+    const latest = readJson(path.join(OUT_DIR, "test-report.json"));
+    return { description: raw.description || "", cases_file: "test/cases/mentor-cases.json", cases, latest };
+  },
+  "POST /api/test-suite/run": async ({ body }) => {
+    const casesFile = path.join(ROOT, "test/cases/mentor-cases.json");
+    let cases = Array.isArray(body.cases) ? body.cases : loadCases(casesFile);
+    if (Array.isArray(body.cases) && body.save_cases) {
+      const prev = fs.existsSync(casesFile) ? JSON.parse(fs.readFileSync(casesFile, "utf8")) : {};
+      fs.writeFileSync(casesFile, JSON.stringify({ description: prev.description || "", cases }, null, 2) + "\n");
+    }
+    const baseUrl = `http://127.0.0.1:${PORT}`;
+    const report = await runApiTestSuite({ baseUrl, cases, useLLM: Boolean(body.use_llm) });
+    saveTestReport(report, OUT_DIR);
+    return report;
+  },
+  // ---------- Data Quality Report ----------
+  "GET /api/data-quality": async ({ query }) => {
+    const jsonFile = path.join(OUT_DIR, "data-quality.json");
+    if (query.get("refresh") !== "1") {
+      const cached = readJson(jsonFile);
+      if (cached && cached.data_dir === DATA) return cached;
+    }
+    const report = await inspectDataQuality({ dataDir: DATA, refDir: process.env.REFERENCE_DIR || "datasets/btc", track });
+    saveJson(jsonFile, report);
+    fs.writeFileSync(path.join(OUT_DIR, "data-quality.md"), formatDataQualityMarkdown(report));
+    return report;
+  },
+  // ---------- Evaluation & Baseline ----------
+  "GET /api/eval/datasets": async () => {
+    const datasets = await listEvalDatasets(ds, DATA);
+    const baseline = readJson(path.join(OUT_DIR, "eval-baseline.json"));
+    const latest = readJson(path.join(OUT_DIR, "eval-latest.json"));
+    return { datasets, baseline, latest, llm_available: llmEnabled() };
+  },
+  "POST /api/eval/run": async ({ body }) => {
+    const res = await runEvaluation({
+      ds,
+      track,
+      dataDir: DATA,
+      dataset: body.dataset || "holdout",
+      mode: body.mode || "fast",
+      limit: Number(body.limit || 0),
+    });
+    const baseline = readJson(path.join(OUT_DIR, "eval-baseline.json"));
+    const out = { ...res, comparison: compareWithBaseline(res, baseline) };
+    saveJson(path.join(OUT_DIR, "eval-latest.json"), out);
+    return out;
+  },
+  "POST /api/eval/baseline": ({ body }) => {
+    const src = body?.summary ? body : readJson(path.join(OUT_DIR, "eval-latest.json"));
+    if (!src) throw Object.assign(new Error("Chưa có kết quả đánh giá nào để lưu làm baseline"), { code: 400 });
+    saveJson(path.join(OUT_DIR, "eval-baseline.json"), src);
+    return { ok: true, baseline: src };
+  },
 };
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
+await loadData();
 http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   const send = (code, data, type = "application/json; charset=utf-8") => { res.writeHead(code, { "Content-Type": type, "Access-Control-Allow-Origin": "*" }); res.end(typeof data === "string" ? data : JSON.stringify(data)); };
@@ -344,6 +444,65 @@ http.createServer(async (req, res) => {
       const rows = all().map((x) => ({ ...x.result, platform: x.item.platform, created_at: x.item.created_at, stage: x.stage })).sort((a, b) => a.message_id.localeCompare(b.message_id));
       res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="results.csv"' });
       return res.end("﻿" + [CSV_FIELDS.join(","), ...rows.map((r) => CSV_FIELDS.map((f) => cell(r[f])).join(","))].join("\n") + "\n");
+    }
+    if (url.pathname === "/api/export.xlsx") {
+      const recs = all().sort((a, b) => a.result.message_id.localeCompare(b.result.message_id));
+      const sum = summary();
+      const total = Math.max(1, sum.total);
+      const sheet1Headers = [...CSV_FIELDS, "episode_number"];
+      const sheet1Rows = recs.map((rec) => {
+        const r = { ...rec.result, platform: rec.item.platform, created_at: rec.item.created_at, stage: rec.stage, episode_number: episodeOf(rec) ?? "" };
+        return sheet1Headers.map((f) => r[f] ?? "");
+      });
+      const sheet2Rows = Object.entries(sum.by_action || {}).sort((a, b) => b[1] - a[1]).map(([act, cnt]) => [act, cnt, Number(((cnt / total) * 100).toFixed(1))]);
+      const sheet3Rows = (sum.by_film || []).map((f) => [
+        f.film_id,
+        f.film_title,
+        f.total,
+        f.negative,
+        f.mixed,
+        f.neutral,
+        f.positive,
+        f.urgent_high,
+        (f.episodes || []).map((e) => `Tập ${e.episode} (${e.count})`).join(", "),
+      ]);
+      const sheet4Rows = Object.entries(sum.matrix || {}).map(([t, c]) => [
+        track.topics.find((x) => x.id === t)?.label || t,
+        c.negative,
+        c.mixed,
+        c.neutral,
+        c.positive,
+        c.negative + c.mixed + c.neutral + c.positive,
+      ]);
+      const buf = buildXlsx([
+        { name: "KetQua", headers: sheet1Headers, rows: sheet1Rows },
+        { name: "TheoAction", headers: ["Action", "SoLuong", "TyLe_%"], rows: sheet2Rows },
+        { name: "TheoPhimTap", headers: ["Film_ID", "TenPhim", "Tong", "TieuCuc", "LanLon", "TrungLap", "TichCuc", "Khan_Cao", "TapNoiBat"], rows: sheet3Rows },
+        { name: "TheoChuDe", headers: ["ChuDe", "TieuCuc", "LanLon", "TrungLap", "TichCuc", "Tong"], rows: sheet4Rows },
+      ]);
+      res.writeHead(200, {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": 'attachment; filename="lumaplay-social-intelligence.xlsx"',
+      });
+      return res.end(buf);
+    }
+    if (url.pathname === "/api/test-report.csv" || url.pathname === "/api/test-report.md") {
+      const rep = readJson(path.join(OUT_DIR, "test-report.json"));
+      if (!rep) return send(404, { error: "Chưa có Test Report" });
+      const isCsv = url.pathname.endsWith(".csv");
+      res.writeHead(200, {
+        "Content-Type": isCsv ? "text/csv; charset=utf-8" : "text/markdown; charset=utf-8",
+        "Content-Disposition": `attachment; filename="test-report.${isCsv ? "csv" : "md"}"`,
+      });
+      return res.end(isCsv ? formatTestReportCsv(rep) : formatTestReportMarkdown(rep));
+    }
+    if (url.pathname === "/api/data-quality.md") {
+      const report = await inspectDataQuality({ dataDir: DATA, refDir: process.env.REFERENCE_DIR || "datasets/btc", track });
+      res.writeHead(200, {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="data-quality-report.md"',
+      });
+      return res.end(formatDataQualityMarkdown(report));
     }
     if (url.pathname.startsWith("/api/")) {
       let key = `${req.method} ${url.pathname}`, id;
@@ -365,7 +524,6 @@ http.createServer(async (req, res) => {
     send(e.code >= 400 && e.code < 500 ? e.code : 500, { error: e.message });
   }
 }).listen(PORT, async () => {
-  await loadData();
   // re-queue anything that only has a fast result (e.g. after a restart)
   // (what the rules, the label memory or a sure fast tier can settle now is finalised here instead of waiting for the model)
   if (llmEnabled()) {

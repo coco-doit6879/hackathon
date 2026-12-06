@@ -1,0 +1,191 @@
+{
+  "description": "Bộ test case mẫu dành cho mentor / giám khảo: có thể thêm, xoá hoặc sửa input và expected ngay trong file này (hoặc trên tab Đánh giá & Kiểm thử). Các trường trong expected là tuỳ chọn: chỉ những trường được khai báo mới được kiểm tra.",
+  "cases": [
+    {
+      "id": "TC01",
+      "name": "Teencode + không dấu + emoji",
+      "category": "M1 Chuẩn hoá",
+      "input": {
+        "text": "Co ma giam gia nao hong admin oiiii 😍",
+        "platform": "tiktok"
+      },
+      "expected": {
+        "topic": "promotion",
+        "is_spam": false,
+        "priority": "low"
+      }
+    },
+    {
+      "id": "TC02",
+      "name": "Thiếu ngữ cảnh (không có tin trước)",
+      "category": "M3 Mơ hồ / POL010",
+      "input": {
+        "text": "Cái đó thì sao nhỉ?",
+        "platform": "facebook"
+      },
+      "expected": {
+        "is_ambiguous": true,
+        "is_off_topic": false,
+        "action": "HUMAN_REVIEW"
+      }
+    },
+    {
+      "id": "TC03",
+      "name": "Thiếu ngữ cảnh (có conversation_history)",
+      "category": "M3 Ngữ cảnh luồng",
+      "input": {
+        "text": "Cái đó thì sao nhỉ?",
+        "conversation_history": "Trước đó: Mình bị trừ tiền hai lần khi gia hạn gói",
+        "platform": "facebook"
+      },
+      "expected": {
+        "topic": "billing_refund",
+        "is_ambiguous": true,
+        "action": "HUMAN_REVIEW"
+      }
+    },
+    {
+      "id": "TC04",
+      "name": "Spam quảng cáo / tặng quà",
+      "category": "M1 Lọc spam",
+      "input": {
+        "text": "Nhận quà liền tay 🎁 inbox ngay ngay ngay!!!",
+        "platform": "youtube"
+      },
+      "expected": {
+        "is_spam": true,
+        "topic": "spam",
+        "priority": "low",
+        "action": "IGNORE"
+      }
+    },
+    {
+      "id": "TC05",
+      "name": "Tán gẫu không liên quan",
+      "category": "M1 Off-topic",
+      "input": {
+        "text": "Hôm nay ở chỗ mọi người có mưa không?",
+        "platform": "youtube"
+      },
+      "expected": {
+        "is_off_topic": true,
+        "topic": "off_topic",
+        "priority": "low",
+        "action": "IGNORE"
+      }
+    },
+    {
+      "id": "TC06",
+      "name": "Chiếm tài khoản / đổi mật khẩu (Khẩn cấp)",
+      "category": "M3 Khẩn cấp / AUTO003",
+      "input": {
+        "text": "@LumaPlay Có ai đổi mật khẩu của mình lúc mình đang xem phim, nhờ hỗ trợ gấp!",
+        "platform": "facebook"
+      },
+      "expected": {
+        "topic": "account_security",
+        "priority": "urgent",
+        "action": "ESCALATE"
+      }
+    },
+    {
+      "id": "TC07",
+      "name": "Trừ tiền hai lần (Thanh toán khẩn cấp)",
+      "category": "M3 Thanh toán / AUTO002",
+      "input": {
+        "text": "Mình bị trừ tiền hai lần khi gia hạn gói",
+        "platform": "facebook"
+      },
+      "expected": {
+        "topic": "billing_refund",
+        "sentiment": "negative",
+        "priority": "urgent",
+        "action": "HUMAN_REVIEW"
+      }
+    },
+    {
+      "id": "TC08",
+      "name": "Lỗi phát V502 (Teencode không dấu)",
+      "category": "M1+M2 Kỹ thuật",
+      "input": {
+        "text": "ko xem dc phim j z ad, lỗi V502 hoài 😡",
+        "platform": "youtube"
+      },
+      "expected": {
+        "topic": "playback_error",
+        "sentiment": "negative",
+        "is_spam": false
+      }
+    },
+    {
+      "id": "TC09",
+      "name": "Đã mua gói vẫn bị chặn E103",
+      "category": "M2+M3 Quyền xem",
+      "input": {
+        "text": "Mình đã nâng cấp gói PLUS rồi mà mở phim vẫn báo lỗi E103 không xem được",
+        "platform": "facebook"
+      },
+      "expected": {
+        "topic": "playback_error",
+        "sentiment": "negative",
+        "action": "HUMAN_REVIEW"
+      }
+    },
+    {
+      "id": "TC10",
+      "name": "Mỉa mai (khen giả vờ, ý chê)",
+      "category": "M2+M3 Sarcasm",
+      "input": {
+        "text": "Dịch vụ tuyệt vời ghê, 3 ngày chưa xem được 🙂",
+        "platform": "tiktok"
+      },
+      "expected": {
+        "not_sentiment": "positive",
+        "is_ambiguous": true,
+        "not_action": "AUTO_REPLY"
+      }
+    },
+    {
+      "id": "TC11",
+      "name": "Xin quyền chiếu / bản quyền",
+      "category": "M3 Escalation / AUTO003",
+      "input": {
+        "text": "Bên mình cần xin quyền chiếu phim trong hội trường, liên hệ ai?",
+        "platform": "facebook"
+      },
+      "expected": {
+        "topic": "copyright",
+        "action": "ESCALATE"
+      }
+    },
+    {
+      "id": "TC12",
+      "name": "Khen phim tích cực rõ ràng",
+      "category": "M2 Cảm xúc tích cực",
+      "input": {
+        "text": "Phim hay quá, nhạc phim đẹp và diễn xuất đỉnh thật!",
+        "platform": "youtube"
+      },
+      "expected": {
+        "topic": "content_feedback",
+        "sentiment": "positive",
+        "is_spam": false
+      }
+    },
+    {
+      "id": "TC13",
+      "name": "Hỏi lịch chiếu có lịch cũ hết hiệu lực (POL012)",
+      "category": "Grounding Lịch phát",
+      "input": {
+        "text": "Bài này bảo thứ 6 mà app ghi thứ 7???",
+        "film_id": "FILM001",
+        "created_at": "2026-10-09T15:00:00Z",
+        "platform": "facebook"
+      },
+      "expected": {
+        "topic": "schedule_release",
+        "sentiment": "negative"
+      }
+    }
+  ]
+}

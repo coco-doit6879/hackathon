@@ -162,6 +162,33 @@ tr[data-topic]:hover td:first-child { color: var(--accent); }
 .axis span { flex: 1; text-align: center; min-width: 6px; overflow: hidden; }
 #tryCard .chips button { font-size: 13px; padding: 5px 10px; }
 .drop.over { outline: 2px dashed var(--accent); }
+/* page navigation + new charts + eval/quality views */
+.page-nav { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.page-nav button { border: 1px solid var(--line); background: var(--panel); padding: 8px 15px; border-radius: 8px; font-weight: 600; color: var(--ink-2); }
+.page-nav button.on { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+.view-pane { display: grid; gap: 22px; }
+.view-pane[hidden] { display: none; }
+.hbars { display: grid; gap: 10px; }
+.hbar { display: grid; gap: 4px; cursor: pointer; padding: 6px 8px; border-radius: 7px; border: 1px solid transparent; }
+.hbar:hover { background: color-mix(in srgb, var(--screen) 65%, var(--panel)); border-color: var(--line); }
+.hbar-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; align-items: baseline; }
+.hbar-track { height: 10px; border-radius: 5px; background: var(--screen); overflow: hidden; display: flex; }
+.hbar-track i { display: block; height: 100%; }
+.ep-chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
+.ep-chip { font-size: 11.5px; padding: 1px 7px; border-radius: 4px; background: var(--screen); border: 1px solid var(--line); color: var(--ink-2); }
+.ep-chip.hot { border-color: var(--c-neg); color: var(--c-neg); }
+.pill-pass { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 700; background: color-mix(in srgb, var(--c-pos) 16%, transparent); color: var(--c-pos); }
+.pill-fail { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 700; background: color-mix(in srgb, var(--c-neg) 16%, transparent); color: var(--c-neg); }
+.delta-up { color: var(--c-pos); font-weight: 600; font-size: 12.5px; }
+.delta-down { color: var(--c-neg); font-weight: 600; font-size: 12.5px; }
+.kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 12px 0; }
+.kpi-box { background: var(--screen); border-radius: 8px; padding: 10px 14px; }
+.kpi-box small { display: block; color: var(--muted); font-size: 12px; }
+.kpi-box b { font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.table-scroll { overflow: auto; max-height: 440px; border: 1px solid var(--line); border-radius: 8px; margin-top: 10px; }
+.table-scroll table th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.table-scroll td, .table-scroll th { text-align: left; vertical-align: top; }
+.code-box { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; line-height: 1.45; }
 </style>
 </head>
 <body>
@@ -184,7 +211,10 @@ tr[data-topic]:hover td:first-child { color: var(--accent); }
       <button id="uploadBtn">Tải file lên</button>
     </div>
     <input type="file" id="file" accept=".csv,.xlsx,.json" hidden>
-    <a href="/api/export.csv"><button>Xuất CSV</button></a>
+    <div class="group">
+      <a href="/api/export.csv"><button>Xuất CSV</button></a>
+      <a href="/api/export.xlsx"><button>Xuất Excel</button></a>
+    </div>
   </div>
 </header>
 
@@ -194,6 +224,13 @@ tr[data-topic]:hover td:first-child { color: var(--accent); }
 </section>
 
 <div class="wrap">
+  <nav class="page-nav" id="pageNav" aria-label="Chuyển khu vực">
+    <button data-page="monitor" class="on">Giám sát trực tiếp (Module 01)</button>
+    <button data-page="eval">Đánh giá &amp; Kiểm thử API</button>
+    <button data-page="quality">Kiểm tra dữ liệu</button>
+  </nav>
+
+  <div class="view-pane" id="view-monitor">
   <section id="alerts"></section>
 
   <section class="top">
@@ -249,9 +286,82 @@ tr[data-topic]:hover td:first-child { color: var(--accent); }
   </section>
 
   <section class="grid2">
+    <div class="card">
+      <h2>Phân bổ xử lý (Action) <span class="muted">Automation_Policy · bấm để lọc</span></h2>
+      <div id="actionChart"></div>
+    </div>
+    <div class="card">
+      <h2>Theo phim &amp; tập <span class="muted">bình luận theo cảm xúc · bấm phim để lọc</span></h2>
+      <div id="filmChart"></div>
+    </div>
+  </section>
+
+  <section class="grid2">
     <div class="card"><h2>Cảm xúc theo giờ <span class="muted">theo giờ đăng trong dữ liệu</span></h2><div id="trend"></div></div>
     <div class="card"><h2>Độ chính xác <span class="muted">trên câu chưa dùng để tinh chỉnh</span></h2><div id="eval"></div></div>
   </section>
+  </div><!-- /view-monitor -->
+
+  <div class="view-pane" id="view-eval" hidden>
+    <div class="card">
+      <div class="row" style="margin-bottom:10px">
+        <h2 style="margin:0">Kiểm thử qua API <code>/api/analyze</code></h2>
+        <span class="muted" id="apiSuiteMeta"></span>
+        <span class="spacer"></span>
+        <select id="apiTestMode">
+          <option value="fast" selected>Chỉ mô hình nhanh (fast)</option>
+          <option value="llm">Mô hình nhanh + AI (nếu đã cấu hình)</option>
+        </select>
+        <button id="toggleCasesBtn">Sửa Test Cases</button>
+        <button class="primary" id="runApiTestBtn">▶ Chạy kiểm thử API</button>
+        <a href="/api/test-report.csv"><button>Tải Report CSV</button></a>
+        <a href="/api/test-report.md"><button>Tải Report MD</button></a>
+      </div>
+      <div id="casesEditorWrap" hidden style="margin:10px 0 14px;padding:12px;background:var(--screen);border-radius:8px">
+        <div class="row" style="margin-bottom:6px">
+          <span class="muted">Chỉnh sửa trực tiếp file <code>test/cases/mentor-cases.json</code> (mảng JSON các ca test):</span>
+          <span class="spacer"></span>
+          <button class="primary" id="saveRunCasesBtn">Lưu file &amp; Chạy lại</button>
+        </div>
+        <textarea id="casesEditor" rows="12" class="code-box"></textarea>
+      </div>
+      <div id="apiTestKpis" class="kpi-strip"></div>
+      <div id="apiTestReport"><div class="empty">Bấm <b>Chạy kiểm thử API</b> để gọi thật <code>POST /api/analyze</code> trên toàn bộ ca mẫu của mentor và xuất Test Report.</div></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="margin-bottom:10px">
+        <h2 style="margin:0">Đánh giá trên tập Test &amp; So sánh Baseline</h2>
+        <span class="spacer"></span>
+        <select id="evalDataset"></select>
+        <select id="evalMode">
+          <option value="fast" selected>Chỉ mô hình nhanh</option>
+          <option value="llm+fast">Mô hình nhanh + AI</option>
+        </select>
+        <input id="evalLimit" type="number" min="0" placeholder="Giới hạn câu (0 = tất cả)" style="width:170px">
+        <button class="primary" id="runEvalBtn">▶ Chạy đánh giá</button>
+        <button id="saveBaselineBtn">Lưu làm Baseline</button>
+      </div>
+      <div id="evalBaselineInfo" class="muted" style="font-size:13px;margin-bottom:8px"></div>
+      <div id="evalTabKpis" class="kpi-strip"></div>
+      <div id="evalTabDetail"><div class="empty">Chọn tập test và cấu hình rồi bấm <b>Chạy đánh giá</b> để xem Pass/Fail, độ trễ và so sánh với baseline.</div></div>
+    </div>
+  </div><!-- /view-eval -->
+
+  <div class="view-pane" id="view-quality" hidden>
+    <div class="card">
+      <div class="row" style="margin-bottom:10px">
+        <h2 style="margin:0">Báo cáo kiểm tra chất lượng dữ liệu</h2>
+        <span class="muted" id="dqMeta"></span>
+        <span class="spacer"></span>
+        <button class="primary" id="runDqBtn">↻ Quét lại dữ liệu</button>
+        <a href="/api/data-quality.md"><button>Tải báo cáo Markdown</button></a>
+      </div>
+      <div id="dqKpis" class="kpi-strip"></div>
+      <div class="tabs" id="dqTabs" style="margin-top:10px"></div>
+      <div id="dqDetail"><div class="empty">Đang chờ kiểm tra dữ liệu…</div></div>
+    </div>
+  </div><!-- /view-quality -->
 </div>
 
 <script>
@@ -338,7 +448,35 @@ async function refresh() {
     tile(s.avg_confidence == null ? "–" : `${Math.round(s.avg_confidence * 100)}%`, "Độ tin cậy trung bình"),
     tile(state.eval ? pct(Object.values(state.eval.variants).at(-1).topic) : "–", "Chủ đề đúng trên tập giữ riêng", "npm run eval"),
   ].join("");
-  renderMatrix(s.matrix); renderEval(state.eval); renderAlerts(state.alerts || []);
+  renderMatrix(s.matrix); renderActionChart(s.by_action || {}); renderFilmChart(s.by_film || []); renderEval(state.eval); renderAlerts(state.alerts || []);
+}
+
+const ACTION_COLOR = { ESCALATE: "var(--p-urgent)", HUMAN_REVIEW: "var(--p-high)", AUTO_REPLY: "var(--c-pos)", IGNORE: "var(--c-neu)" };
+function renderActionChart(byAction) {
+  const entries = ["ESCALATE", "HUMAN_REVIEW", "AUTO_REPLY", "IGNORE"]
+    .map((k) => [k, byAction[k] || 0])
+    .filter(([, n]) => n > 0 || Object.keys(byAction).length);
+  const total = entries.reduce((s, [, n]) => s + n, 0);
+  if (!total) { $("#actionChart").innerHTML = '<div class="empty">Chưa có dữ liệu</div>'; return; }
+  $("#actionChart").innerHTML = `<div class="hbars">${entries.map(([act, n]) => {
+    const pctVal = Math.round((n / total) * 100);
+    return `<div class="hbar" data-action="${esc(act)}" title="Bấm để lọc các bình luận có action ${esc(act)}">
+      <div class="hbar-head"><span><b>${esc(ACTION[act] || act)}</b> <small class="muted">(${esc(act)})</small></span><span><b>${n.toLocaleString("vi-VN")}</b> (${pctVal}%)</span></div>
+      <div class="hbar-track"><i style="width:${(n / total) * 100}%;background:${ACTION_COLOR[act] || "var(--accent)"}"></i></div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
+function renderFilmChart(films) {
+  if (!films.length) { $("#filmChart").innerHTML = '<div class="empty">Chưa có bình luận nào gắn mã phim</div>'; return; }
+  const max = Math.max(...films.map((f) => f.total), 1);
+  const seg = (n, c, label) => n ? `<i style="width:${(n / max) * 100}%;background:${c}" title="${label}: ${n}"></i>` : "";
+  $("#filmChart").innerHTML = `<div class="hbars">${films.slice(0, 8).map((f) => `
+    <div class="hbar" data-film="${esc(f.film_id)}" title="Bấm để lọc theo phim ${esc(f.film_title)}">
+      <div class="hbar-head"><span><b>${esc(f.film_title)}</b> <small class="muted">${esc(f.film_id)}</small></span><span><b>${f.total}</b> ${f.negative ? `<small style="color:var(--c-neg)">(${f.negative} tiêu cực)</small>` : ""}</span></div>
+      <div class="hbar-track">${seg(f.negative, "var(--c-neg)", "Tiêu cực")}${seg(f.mixed, "var(--c-mix)", "Lẫn lộn")}${seg(f.neutral, "var(--c-neu)", "Trung lập")}${seg(f.positive, "var(--c-pos)", "Tích cực")}</div>
+      ${f.episodes?.length ? `<div class="ep-chips">${f.episodes.map((e) => `<span class="ep-chip ${e.negative >= 2 ? "hot" : ""}">Tập ${e.episode}: ${e.count}${e.negative ? ` (${e.negative} chê/lỗi)` : ""}</span>`).join("")}</div>` : ""}
+    </div>`).join("")}</div>`;
 }
 
 function renderAlerts(list) {
@@ -371,12 +509,19 @@ function renderEval(e) {
     Object.entries(e.variants).map(([k, v]) => `<tr><td>${k === "fast" ? "Mô hình nhanh" : "AI + mô hình nhanh"}</td><td>${pct(v.topic)}</td><td>${pct(v.topic_f1)}</td><td>${pct(v.sentiment)}</td><td>${pct(v.priority)}</td><td>${pct(v.spam)}</td><td>${v.ms}</td></tr>`).join("") + `</table>`;
 }
 
-let topicFilter = null;
+let topicFilter = null, actionFilter = null, filmFilter = null;
 async function loadList() {
   const p = new URLSearchParams({ view: viewName, limit: 150, q: $("#q").value });
   if (topicFilter) p.set("topic", topicFilter);
+  if (actionFilter) p.set("action", actionFilter);
+  if (filmFilter) p.set("film_id", filmFilter);
   const { items, total } = await api(`/api/items?${p}`);
-  $("#list").innerHTML = (topicFilter ? `<div class="muted">Lọc: ${esc(topicLabel[topicFilter])} · <a href="#" id="clearTopic">bỏ lọc</a></div>` : "") +
+  const activeFilters = [
+    topicFilter ? `Chủ đề: ${esc(topicLabel[topicFilter] || topicFilter)}` : "",
+    actionFilter ? `Action: ${esc(ACTION[actionFilter] || actionFilter)}` : "",
+    filmFilter ? `Phim: ${esc(filmFilter)}` : "",
+  ].filter(Boolean);
+  $("#list").innerHTML = (activeFilters.length ? `<div class="muted">Lọc: ${activeFilters.join(" · ")} · <a href="#" id="clearTopic">bỏ lọc</a></div>` : "") +
     (items.length ? items.map((r) => `<div class="msg p-${r.priority} ${r.message_id === selected ? "sel" : ""}" data-id="${esc(r.message_id)}">
       <div>${esc(r.original)}</div>
       <div class="meta"><span class="badge pbadge p-${r.priority}">${PRIO[r.priority]}</span><span>${esc(r.topic_label)}</span><span class="s-${r.sentiment}">${SENT[r.sentiment]}</span><span>${confBar(r.confidence)}</span>${r.is_ambiguous ? '<span class="amb">⚠ mơ hồ</span>' : ""}${r.is_spam ? "<span>spam</span>" : ""}${r.stage === "queued" ? '<span title="Đã xếp loại bằng mô hình nhanh, đang chờ AI">⏳ chờ AI</span>' : ""}<span>${esc(r.platform)} · ${esc(r.message_id)}</span></div>
@@ -435,8 +580,10 @@ $("#text").onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey
 document.querySelectorAll("[data-try]").forEach((b) => b.onclick = () => { $("#text").value = b.dataset.try; $("#history").value = b.dataset.hist || ""; $("#mid").value = ""; analyzeNow(); });
 $("#tabs").onclick = (e) => { const v = e.target.dataset.v; if (!v) return; viewName = v; document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === v)); loadList(); };
 let qt; $("#q").oninput = () => { clearTimeout(qt); qt = setTimeout(loadList, 250); };
-$("#list").onclick = (e) => { if (e.target.id === "clearTopic") { e.preventDefault(); topicFilter = null; loadList(); return; } const m = e.target.closest(".msg"); if (m) showDetail(m.dataset.id); };
-$("#matrix").onclick = (e) => { const tr = e.target.closest("tr[data-topic]"); if (tr) { topicFilter = tr.dataset.topic; viewName = "all"; document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === "all")); loadList(); } };
+$("#list").onclick = (e) => { if (e.target.id === "clearTopic") { e.preventDefault(); topicFilter = null; actionFilter = null; filmFilter = null; loadList(); return; } const m = e.target.closest(".msg"); if (m) showDetail(m.dataset.id); };
+$("#matrix").onclick = (e) => { const tr = e.target.closest("tr[data-topic]"); if (tr) { topicFilter = tr.dataset.topic; actionFilter = null; filmFilter = null; viewName = "all"; document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === "all")); loadList(); } };
+$("#actionChart").onclick = (e) => { const h = e.target.closest(".hbar[data-action]"); if (h) { actionFilter = h.dataset.action; topicFilter = null; filmFilter = null; viewName = "all"; document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === "all")); loadList(); } };
+$("#filmChart").onclick = (e) => { const h = e.target.closest(".hbar[data-film]"); if (h) { filmFilter = h.dataset.film; topicFilter = null; actionFilter = null; viewName = "all"; document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === "all")); loadList(); } };
 // ---- situation brief ----
 function renderBrief(b) {
   if (!b?.headline) return;
@@ -480,6 +627,178 @@ addEventListener("drop", (e) => { e.preventDefault(); upload(e.dataTransfer.file
 async function tick() { try { await refresh(); await Promise.all([loadList(), loadReel()]); } catch {} }
 tick(); loadTrend();
 setInterval(tick, 3000); setInterval(loadTrend, 15000);
+
+// ---- page navigation ----
+let evalLoaded = false, dqLoaded = false;
+$("#pageNav").onclick = (e) => {
+  const btn = e.target.closest("button[data-page]");
+  if (!btn) return;
+  const page = btn.dataset.page;
+  document.querySelectorAll("#pageNav button").forEach((b) => b.classList.toggle("on", b.dataset.page === page));
+  document.querySelectorAll(".view-pane").forEach((p) => { p.hidden = p.id !== `view-${page}`; });
+  if (page === "eval" && !evalLoaded) { evalLoaded = true; loadEvalPage(); }
+  if (page === "quality" && !dqLoaded) { dqLoaded = true; loadDataQuality(false); }
+};
+
+// ---- API Test Suite ----
+let suiteData = null;
+function renderApiTestReport(rep) {
+  if (!rep?.rows) return;
+  const s = rep.summary;
+  $("#apiTestKpis").innerHTML = [
+    `<div class="kpi-box"><small>Tỷ lệ PASS</small><b>${s.passed}/${s.total} (${Math.round(s.pass_rate * 100)}%)</b></div>`,
+    `<div class="kpi-box"><small>Số ca FAIL</small><b style="color:${s.failed ? "var(--c-neg)" : "var(--c-pos)"}">${s.failed}</b></div>`,
+    `<div class="kpi-box"><small>Độ trễ trung bình</small><b>${s.avg_latency_ms} ms</b></div>`,
+    `<div class="kpi-box"><small>Độ trễ P95</small><b>${s.p95_latency_ms} ms</b></div>`,
+    `<div class="kpi-box"><small>Chế độ</small><b>${esc(rep.mode)}</b></div>`,
+  ].join("");
+  $("#apiTestReport").innerHTML = `<div class="muted" style="font-size:12.5px">Chạy lúc ${new Date(rep.ran_at).toLocaleString("vi-VN")} · Endpoint: <code>${esc(rep.base_url)}/api/analyze</code></div>
+    <div class="table-scroll"><table>
+      <tr><th>ID</th><th>Ca test</th><th>Input</th><th>Expected</th><th>Actual</th><th>PASS/FAIL</th><th>Độ trễ</th><th>Ghi chú</th></tr>
+      ${rep.rows.map((r) => `<tr>
+        <td><b>${esc(r.id)}</b></td>
+        <td>${esc(r.name)}<br><small class="muted">${esc(r.category)}</small></td>
+        <td>${esc(r.input_text)}</td>
+        <td><code>${esc(r.expected_summary)}</code></td>
+        <td><code>${esc(r.actual_summary)}</code></td>
+        <td><span class="${r.status === "PASS" ? "pill-pass" : "pill-fail"}">${r.status}</span></td>
+        <td>${r.latency_ms} ms</td>
+        <td style="color:var(--c-neg)">${esc((r.diffs || []).join("; "))}</td>
+      </tr>`).join("")}
+    </table></div>`;
+}
+
+async function loadEvalPage() {
+  try {
+    suiteData = await api("/api/test-suite");
+    $("#apiSuiteMeta").textContent = `${suiteData.cases.length} ca (${suiteData.cases_file})`;
+    $("#casesEditor").value = JSON.stringify(suiteData.cases, null, 2);
+    if (suiteData.latest) renderApiTestReport(suiteData.latest);
+  } catch (e) { console.error(e); }
+  try {
+    const info = await api("/api/eval/datasets");
+    $("#evalDataset").innerHTML = info.datasets.map((d) => `<option value="${esc(d.id)}">${esc(d.label)}</option>`).join("");
+    if (!info.llm_available) {
+      const opt = $("#evalMode").querySelector('option[value="llm+fast"]');
+      if (opt) opt.textContent = "Mô hình nhanh + AI (chưa cấu hình LLM)";
+    }
+    renderBaselineInfo(info.baseline);
+    if (info.latest) renderEvalTab(info.latest);
+  } catch (e) { console.error(e); }
+}
+
+$("#toggleCasesBtn").onclick = () => { $("#casesEditorWrap").hidden = !$("#casesEditorWrap").hidden; };
+$("#runApiTestBtn").onclick = async (e) => {
+  e.target.disabled = true; const old = e.target.textContent; e.target.textContent = "Đang gọi /api/analyze…";
+  try {
+    const rep = await api("/api/test-suite/run", { use_llm: $("#apiTestMode").value === "llm" });
+    renderApiTestReport(rep);
+  } catch (err) { alert(err.message); }
+  e.target.disabled = false; e.target.textContent = old;
+};
+$("#saveRunCasesBtn").onclick = async (e) => {
+  let parsed;
+  try { parsed = JSON.parse($("#casesEditor").value); if (!Array.isArray(parsed)) throw new Error("Cần là mảng JSON các test case"); }
+  catch (err) { return alert("JSON chưa hợp lệ: " + err.message); }
+  e.target.disabled = true; const old = e.target.textContent; e.target.textContent = "Đang lưu & chạy…";
+  try {
+    const rep = await api("/api/test-suite/run", { use_llm: $("#apiTestMode").value === "llm", cases: parsed, save_cases: true });
+    $("#apiSuiteMeta").textContent = `${parsed.length} ca (đã lưu)`;
+    renderApiTestReport(rep);
+  } catch (err) { alert(err.message); }
+  e.target.disabled = false; e.target.textContent = old;
+};
+
+// ---- Evaluation Tab & Baseline ----
+function renderBaselineInfo(b) {
+  if (!b?.summary) { $("#evalBaselineInfo").textContent = "Chưa có Baseline. Chạy đánh giá rồi bấm 'Lưu làm Baseline' để làm mốc so sánh."; return; }
+  $("#evalBaselineInfo").innerHTML = `Baseline hiện tại: <b>${esc(b.dataset)}</b> · <b>${esc(b.mode)}</b> (${new Date(b.ran_at).toLocaleString("vi-VN")}) · Topic ${pct(b.summary.topic_acc)} · Sentiment ${pct(b.summary.sentiment_acc)} · ${b.summary.avg_latency_ms} ms/câu`;
+}
+
+function deltaTag(d, unit = "%", invert = false) {
+  if (d === undefined || d === null) return "";
+  const good = invert ? d <= 0 : d >= 0;
+  const val = unit === "%" ? `${d >= 0 ? "+" : ""}${(d * 100).toFixed(1)}%` : `${d >= 0 ? "+" : ""}${Math.round(d)} ms`;
+  return ` <span class="${good ? "delta-up" : "delta-down"}">(${val} vs baseline)</span>`;
+}
+
+function renderEvalTab(r) {
+  if (!r?.summary) return;
+  const s = r.summary, d = r.comparison?.delta || {};
+  $("#evalTabKpis").innerHTML = [
+    `<div class="kpi-box"><small>Pass (đúng cả Topic + Sentiment)</small><b>${s.passed}/${r.test_count} (${(s.pass_rate * 100).toFixed(1)}%)</b>${deltaTag(d.pass_rate)}</div>`,
+    `<div class="kpi-box"><small>Chủ đề (Acc / F1)</small><b>${(s.topic_acc * 100).toFixed(1)}% / ${(s.topic_f1 * 100).toFixed(1)}%</b>${deltaTag(d.topic_acc)}</div>`,
+    `<div class="kpi-box"><small>Cảm xúc (Acc)</small><b>${(s.sentiment_acc * 100).toFixed(1)}%</b>${deltaTag(d.sentiment_acc)}</div>`,
+    `<div class="kpi-box"><small>Ưu tiên (Acc)</small><b>${(s.priority_acc * 100).toFixed(1)}%</b>${deltaTag(d.priority_acc)}</div>`,
+    `<div class="kpi-box"><small>Spam (Acc)</small><b>${(s.spam_acc * 100).toFixed(1)}%</b>${deltaTag(d.spam_acc)}</div>`,
+    `<div class="kpi-box"><small>Độ trễ TB</small><b>${s.avg_latency_ms} ms</b>${deltaTag(d.avg_latency_ms, "ms", true)}</div>`,
+  ].join("");
+  const orderedCases = [...r.cases].sort((a, b) => (a.status === b.status ? 0 : a.status === "FAIL" ? -1 : 1));
+  $("#evalTabDetail").innerHTML = `<div class="muted" style="font-size:12.5px">Tập: <b>${esc(r.dataset)}</b> · Cấu hình: <b>${esc(r.engine)}</b> · Train trên ${r.tune_count} câu · Chấm ${r.test_count} câu (hiển thị ca FAIL trước)</div>
+    <div class="table-scroll"><table>
+      <tr><th>message_id</th><th>Bình luận</th><th>Expected</th><th>Actual</th><th>PASS/FAIL</th><th>Độ trễ</th><th>Lệch</th></tr>
+      ${orderedCases.slice(0, 200).map((c) => `<tr>
+        <td>${esc(c.message_id)}</td>
+        <td>${esc(c.text)}</td>
+        <td><code>${esc(c.expected.topic)} / ${esc(c.expected.sentiment)} / ${esc(c.expected.priority)}</code></td>
+        <td><code>${esc(c.actual.topic)} / ${esc(c.actual.sentiment)} / ${esc(c.actual.priority)}</code></td>
+        <td><span class="${c.status === "PASS" ? "pill-pass" : "pill-fail"}">${c.status}</span></td>
+        <td>${c.latency_ms} ms</td>
+        <td style="color:var(--c-neg)">${esc(c.diffs.join("; "))}</td>
+      </tr>`).join("")}
+    </table></div>`;
+}
+
+$("#runEvalBtn").onclick = async (e) => {
+  e.target.disabled = true; const old = e.target.textContent; e.target.textContent = "Đang chấm…";
+  try {
+    const r = await api("/api/eval/run", {
+      dataset: $("#evalDataset").value,
+      mode: $("#evalMode").value,
+      limit: Number($("#evalLimit").value || 0),
+    });
+    renderEvalTab(r);
+  } catch (err) { alert(err.message); }
+  e.target.disabled = false; e.target.textContent = old;
+};
+$("#saveBaselineBtn").onclick = async () => {
+  try {
+    const j = await api("/api/eval/baseline", {});
+    renderBaselineInfo(j.baseline);
+    alert("Đã lưu kết quả gần nhất làm Baseline!");
+  } catch (err) { alert(err.message); }
+};
+
+// ---- Data Quality Tab ----
+let dqReport = null, dqCat = "missing";
+async function loadDataQuality(refreshNow = false) {
+  $("#dqDetail").innerHTML = '<div class="empty">Đang kiểm tra toàn bộ bảng dữ liệu…</div>';
+  try {
+    dqReport = await api(`/api/data-quality${refreshNow ? "?refresh=1" : ""}`);
+    renderDataQuality();
+  } catch (err) { $("#dqDetail").innerHTML = `<div class="amb">${esc(err.message)}</div>`; }
+}
+
+function renderDataQuality() {
+  if (!dqReport) return;
+  const c = dqReport.counts;
+  $("#dqMeta").textContent = `${c.messages} bình luận · ${c.posts} bài đăng · ${c.films} phim · ${c.schedules} lịch · tổng ${dqReport.total_issues} vấn đề`;
+  const cats = Object.entries(dqReport.categories);
+  $("#dqKpis").innerHTML = cats.map(([k, v]) => `<div class="kpi-box" style="cursor:pointer" data-dq-cat="${esc(k)}"><small>${esc(v.label)}</small><b style="color:${v.count ? "var(--p-high)" : "var(--c-pos)"}">${v.count}</b></div>`).join("");
+  $("#dqTabs").innerHTML = cats.map(([k, v]) => `<button data-cat="${esc(k)}" class="${dqCat === k ? "on" : ""}">${esc(v.label)} (${v.count})</button>`).join("");
+  const cur = dqReport.categories[dqCat];
+  if (!cur?.samples?.length) {
+    $("#dqDetail").innerHTML = '<div class="empty">Không phát hiện vấn đề nào trong nhóm này.</div>';
+    return;
+  }
+  $("#dqDetail").innerHTML = `<div class="table-scroll"><table>
+    <tr><th>Bảng</th><th>ID / Dòng</th><th>Loại lỗi</th><th>Chi tiết</th></tr>
+    ${cur.samples.map((s) => `<tr><td><b>${esc(s.table)}</b></td><td><code>${esc(s.id)}</code></td><td>${esc(s.kind)}</td><td>${esc(s.detail)}</td></tr>`).join("")}
+  </table></div>${cur.count > cur.samples.length ? `<div class="muted" style="margin-top:6px">Đang hiển thị ${cur.samples.length}/${cur.count} mẫu đầu tiên. Tải báo cáo Markdown để lưu trữ.</div>` : ""}`;
+}
+$("#dqTabs").onclick = (e) => { const b = e.target.closest("button[data-cat]"); if (b) { dqCat = b.dataset.cat; renderDataQuality(); } };
+$("#dqKpis").onclick = (e) => { const b = e.target.closest("[data-dq-cat]"); if (b) { dqCat = b.dataset.dqCat; renderDataQuality(); } };
+$("#runDqBtn").onclick = () => loadDataQuality(true);
 </script>
 </body>
 </html>

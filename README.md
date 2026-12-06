@@ -106,16 +106,21 @@ WebSocket BTC ─► ghi đĩa ngay (raw.jsonl) ─► bỏ trùng event_id ─�
 
 ## Kết quả đánh giá
 
-Chấm trên **169 câu giữ riêng** (chia theo mẫu câu, không câu nào trùng mẫu với 453 câu dùng để tinh chỉnh). Chạy lại: `npm run eval`. Báo cáo đầy đủ (từng nhãn, ma trận nhầm lẫn, câu sai): `out/eval-llm/eval.md`.
+Chấm trên **169 câu giữ riêng** (chia theo mẫu câu, không câu nào trùng mẫu với 453 câu dùng để tinh chỉnh). Chạy lại: `npm run eval`. Báo cáo đầy đủ (từng nhãn, ma trận nhầm lẫn, câu sai): `out/eval-llm-v3/eval.md`.
 
 | Biến thể | Chủ đề acc / macro-F1 | Cảm xúc acc / macro-F1 | Ưu tiên acc / macro-F1 | Spam acc | ms/câu |
 |---|---|---|---|---|---|
-| Mô hình nhanh (Naive Bayes) | 50.9% / 49.7% | 55.0% / 50.3% | 62.1% / 44.7% | 100% | 1 |
-| AI (qwen2.5:7b, Ollama) + mô hình nhanh | **96.4% / 97.4%** | **93.5% / 94.7%** | **95.3% / 80.5%** | 100% | ~15 800* |
+| Không gọi AI: quy tắc + mô hình nhanh | 61.5% / 59.3% | 65.7% / 57.5% | 72.8% / 63.1% | 100% | 1 |
+| **Luồng đầy đủ: AI chỉ khi cần** (qwen2.5:7b, Ollama) | **97.0% / 98.1%** | **92.3% / 93.7%** | **93.5% / 79.5%** | 100% | ~10 800* |
+| Bản trước: AI cho mọi câu, chưa có quy tắc mỉa mai | 96.4% / 97.4% | 93.5% / 94.7% | 95.3% / 80.5% | 100% | ~15 800* |
 
-\* Đo trên laptop, Ollama chạy song song với luồng trực tiếp; một mình thì khoảng 5 s/câu.
+\* Trung bình mỗi câu, đo trên laptop (RTX 4060) khi Ollama chạy song song với luồng trực tiếp. Một lần gọi AI riêng lẻ khoảng 5 s.
 
-**Độ tin cậy có ý nghĩa:** 72.8% số câu có độ tin cậy ≥ 0.7 và đúng chủ đề 95.1%. 31.4% bị đánh dấu mơ hồ, những câu này được chuyển người duyệt (AUTO005).
+**AI chỉ được gọi khi cần.** Một câu được chốt ngay, không gọi AI, khi: trùng nguyên văn câu đã có nhãn người gán (bộ nhớ, chỉ dựng từ phần dữ liệu huấn luyện nên tập giữ riêng không trùng), quy tắc chắc chắn (spam quảng cáo/link, tán gẫu không có từ về sự cố, câu chỉ trỏ ngược mà không có tin trước), hoặc mô hình nhanh chắc ≥ 99% (đúng 33/34 câu trên tập giữ riêng). Trên luồng thật khoảng 72% bình luận được chốt theo cách này; kết quả AI của câu lặp lại được lưu và dùng lại. Mỗi kết quả có trường `llm_skipped` ghi lý do.
+
+**Mỉa mai** ("phim hay đến mức ngủ ngon trong rạp"): AI đọc ý định trước khi chấm cảm xúc, thêm một quy tắc dự phòng (lời khen đi cùng một hệ quả xấu); câu mỉa mai luôn chuyển người duyệt. Trên bộ 18 câu thử `test/fixtures/sarcasm.json`: 13/18 → 18/18 (quy tắc viết sau khi đã thấy các câu này, nên con số này lạc quan). Trên tập giữ riêng, cảm xúc giảm 1.2 điểm và ưu tiên giảm 1.8 điểm so với bản trước, chủ đề tăng 0.6 điểm.
+
+**Độ tin cậy có ý nghĩa:** 82.8% số câu có độ tin cậy ≥ 0.7 và đúng chủ đề 99.3%. 19.5% bị đánh dấu mơ hồ, những câu này được chuyển người duyệt (AUTO005).
 
 **Chuẩn hoá (M1) có giúp không:** cùng mô hình nhanh, chấm trên 104/169 câu có teencode, thiếu dấu, emoji hoặc ký tự kéo dài:
 
