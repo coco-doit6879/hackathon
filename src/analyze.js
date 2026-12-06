@@ -127,6 +127,23 @@ export function normalize(raw) {
 
 // ---------- M1: spam / duplicate tracking across the stream ----------
 const DEICTIC = /\b(cai do|cai kia|cai nay thi|vay con|the con|nhu tren|chuyen do|van de do|vu do)\b/;
+
+// Spoilers: a comment that GIVES AWAY the plot is blocked (hidden, never answered). A comment that COMPLAINS about
+// being spoiled ("đừng spoil nữa", "ảnh tập 5 spoil cái kết") is a normal complaint and is not blocked.
+const SPOIL_WHO_RE = /\b(hung thu|ke chu muu|ke giet nguoi|thu pham|ke phan boi|trum cuoi|ke dung sau|nguoi dung sau|ke sat nhan|ke ac)( that su| chinh| thuc su)? la\b(?! ai\b)/;
+const SPOIL_END_RE = /\b(tap cuoi|cuoi phim|cuoi cung|ket phim|doan cuoi|cai ket|ket thuc)\b.{0,40}\b(chet|bi giet|hy sinh|qua doi|chia tay|ly hon|cuoi nhau|ve voi nhau|mat tri nho|song lai|la hung thu|la ke)\b/;
+const SPOIL_LEAD_RE = /\b(nam chinh|nu chinh|nhan vat chinh|nam phu|nu phu|main|phan dien)\b.{0,30}\b(chet|bi giet|hy sinh|qua doi)\b/;
+const SPOIL_TAG_RE = /^\W*(spoil|spoiler|canh bao spoil)\s*(nhe|nha)?\s*[:\-!]/;
+const SPOIL_COMPLAINT_RE = /\b(dung|cam|bi|lam on|xin|ai duyet|ai cho|biet het|mat hay|tuc|buc|chan|ghet)\b/;
+const QUESTION_RE = /\?|\b(co|da)\b.{0,30}\bkhong\b\s*$|\b(la ai|the nao|ra sao)\b/;
+export function spoilerReveal(text) {
+  const f = fold(text);
+  if (QUESTION_RE.test(f) || QUESTION_RE.test(String(text))) return null;
+  if (SPOIL_WHO_RE.test(f)) return "nói ra hung thủ / kẻ chủ mưu";
+  if (SPOIL_END_RE.test(f) || SPOIL_LEAD_RE.test(f)) return "nói ra cái kết / số phận nhân vật";
+  if (SPOIL_TAG_RE.test(f) && !SPOIL_COMPLAINT_RE.test(f)) return "tự gắn nhãn spoiler rồi kể nội dung";
+  return null;
+}
 // irony backstop (folded text): a praise word next to a typical bad outcome. A small local model misses these
 // ("hay đến mức ngủ ngon trong rạp"), so the pair alone flags the comment for a person and stops an auto-reply.
 const IRONY_PRAISE = /\b(hay (qua|den|that|ghe|lam)|xuat sac|dinh (cao|that|cua chop)|tuyet voi|xin (that|qua|ghe)|chuan (that|qua|ghe)|cam on|dang (dong )?tien|sang tao|on dinh|logic|song dong|chu dao|nhanh (lam|ghe|that)|chuyen nghiep|nhiet tinh|than thien|hoan hao|10 diem|diem 10|muot( ma)?|bat ngo qua|kiet tac|ton trong tri tue|thanh cong|doc dao|sau sac|triet ly)\b/;
@@ -382,6 +399,7 @@ export function route(r, track = {}) {
   const threshold = a.auto_reply_threshold ?? 0.9;
   const escalate = a.escalate_topics || ["account_security", "copyright"];
   const review = a.review_topics || ["billing_refund"];
+  if (r.is_spoiler && !r.is_spam) return { action: "BLOCK", action_rule: "SPOIL001", action_reason: "tiết lộ nội dung phim (spoiler): chặn / ẩn bình luận, không phản hồi" };
   if (r.needs_context && !r.is_spam) return { action: "HUMAN_REVIEW", action_rule: "AUTO005", action_reason: "thiếu ngữ cảnh: hỏi lại thay vì đoán (POL010)" };
   if (r.is_toxic && !r.is_spam) {
     if (r.is_off_topic) return { action: "ESCALATE", action_rule: "AUTO003", action_reason: "ngôn từ công kích / quấy rối: chuyển kiểm duyệt xử lý" };
@@ -422,7 +440,9 @@ export async function analyze(item, track, ctx = {}) {
   const chitchat = norm.words <= 10 && CHITCHAT.test(f0) && !ISSUE_WORDS.test(f0);
   const pointerAlone = norm.words <= 8 && DEICTIC.test(f0) && !item.conversation_history;
   const needsContext = norm.words <= 8 && DEICTIC.test(f0);
+  const spoiler = !(spam.is_spam && spam.content) ? spoilerReveal(item.text) : null;
   const rule_final = spam.is_spam && spam.content ? "spam rõ ràng (quảng cáo / link)"
+    : spoiler ? `tiết lộ nội dung phim (${spoiler}): chặn`
     : chitchat ? "tán gẫu, không liên quan đến dịch vụ"
     : pointerAlone ? "chỉ trỏ về tin trước mà không có tin trước: hỏi lại" : null;
 
@@ -536,6 +556,7 @@ export async function analyze(item, track, ctx = {}) {
   }
   let priority = ottRule?.priority || vector_hit?.priority || llm?.priority || nb?.priority[0]?.label || "low";
   if (memory_hit) ({ topic, sentiment, priority } = memory_hit);
+  if (spoiler) { topic = topicIds.includes("spoiler") ? "spoiler" : topic; if (sentiment === "positive") sentiment = "neutral"; }
 
   let contextTopic = null;
   if (needsContext && !llm && m && item.conversation_history) {
@@ -570,6 +591,7 @@ export async function analyze(item, track, ctx = {}) {
   if (is_spam && spam.is_spam) confidence = Math.max(confidence, 0.9);
   if (chitchat) confidence = Math.max(confidence, 0.85);
   if (memory_hit) confidence = memory_hit.is_ambiguous ? 0.6 : 0.97;
+  if (spoiler) confidence = Math.max(confidence, 0.92);
   if (needsContext && !is_spam) confidence = Math.min(confidence, llm ? 0.75 : contextTopic ? 0.6 : 0.4);
   confidence = Number(Math.min(0.99, confidence).toFixed(2));
 
@@ -585,7 +607,7 @@ export async function analyze(item, track, ctx = {}) {
   if (nb && llm && agreeTopic === false && !is_spam && (nb.topic[0]?.p ?? 0) >= 0.6) amb.push(`hai tầng phân loại khác nhau (AI: ${topic}, mô hình nhanh: ${nbTopic})`);
   if (memory_hit?.is_ambiguous) amb.push("người gán nhãn đánh dấu câu này là mơ hồ");
   if (!is_spam && confidence < 0.5) amb.push(`độ tin cậy thấp (${confidence})`);
-  const is_ambiguous = amb.length > 0;
+  const is_ambiguous = !spoiler && amb.length > 0;
 
   // Step 5: Pure JS M3 priority rule engine (aligned with track.json priority_rules)
   const reasons = [];
@@ -639,12 +661,18 @@ export async function analyze(item, track, ctx = {}) {
     }
   }
 
+  if (spoiler && !prof.is_toxic && !is_spam) {
+    priority = "medium";
+    reasons.length = 0;
+    reasons.push(`spoiler: ${spoiler}, bình luận bị chặn để không lộ nội dung cho người chưa xem`);
+  }
+
   // Step 4 self-learning: cache high-confidence non-ambiguous LLM outputs into VectorStore
   if (llm && ctx.vectors?.ready && vec && confidence >= 0.88 && !is_ambiguous && !is_sarcastic && !is_spam && !prof.is_toxic) {
     ctx.vectors.addLearned({ id: item.message_id, text: embedText, raw: item.text, vec, topic, sentiment, priority, confidence, is_ambiguous: false });
   }
 
-  const routing = route({ topic, sentiment, priority, confidence, is_spam, is_off_topic, is_sarcastic: is_sarcastic && !is_spam, is_toxic: prof.is_toxic, is_ambiguous, needs_context: needsContext, pii: norm.pre.pii, crisis }, track);
+  const routing = route({ topic, sentiment, priority, confidence, is_spam, is_off_topic, is_sarcastic: is_sarcastic && !is_spam, is_spoiler: Boolean(spoiler), is_toxic: prof.is_toxic, is_ambiguous, needs_context: needsContext, pii: norm.pre.pii, crisis }, track);
 
   return {
     message_id: item.message_id,
@@ -665,6 +693,7 @@ export async function analyze(item, track, ctx = {}) {
     confidence,
     is_ambiguous, ambiguity_reasons: amb,
     is_sarcastic,
+    is_spoiler: Boolean(spoiler), spoiler_reason: spoiler,
     is_toxic: prof.is_toxic,
     has_profanity: prof.has_profanity,
     toxic_reasons: prof.reasons,

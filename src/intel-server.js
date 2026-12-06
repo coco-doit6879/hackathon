@@ -254,7 +254,7 @@ const view = (rec) => {
     action: r.action, action_rule: r.action_rule, action_reason: r.action_reason, grounding: r.grounding,
     original: r.original, normalized: r.normalized, normalization_changes: r.normalization_changes,
     topic: r.topic, topic_label: r.topic_label, sentiment: r.sentiment, priority: r.priority, confidence: r.confidence,
-    is_spam: r.is_spam, is_off_topic: r.is_off_topic, is_toxic: Boolean(r.is_toxic), toxic_reasons: r.toxic_reasons || [], is_ambiguous: r.is_ambiguous, ambiguity_reasons: r.ambiguity_reasons,
+    is_spam: r.is_spam, is_off_topic: r.is_off_topic, is_toxic: Boolean(r.is_toxic), toxic_reasons: r.toxic_reasons || [], is_spoiler: Boolean(r.is_spoiler), spoiler_reason: r.spoiler_reason || null, is_ambiguous: r.is_ambiguous, ambiguity_reasons: r.ambiguity_reasons,
     priority_reasons: r.priority_reasons, spam_reasons: r.spam_reasons, duplicate: r.duplicate, engine: r.engine, stage: rec.stage, source: rec.source,
     expected: it.expected,
   };

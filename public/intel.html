@@ -13,6 +13,7 @@
 :root {
   --screen: #f2f3f7; --panel: #ffffff; --line: #dde0e9; --ink: #1b1e33; --ink-2: #4a4f6a; --muted: #7a809a;
   --reel: #23263f; --reel-2: #2e3252; --reel-text: #e9eaf3; --amber: #f5b83d;
+  --c-spoil: #6b3fa0;
   --c-neg: #d93f5b; --c-mix: #c8901a; --c-neu: #9097ae; --c-pos: #1f9d6b;
   --p-urgent: #e5484d; --p-high: #f27b2a; --p-medium: #d4a20b; --p-low: #9097ae;
   --accent: #3b46c4;
@@ -189,6 +190,10 @@ tr[data-topic]:hover td:first-child { color: var(--accent); }
 .table-scroll table th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .table-scroll td, .table-scroll th { text-align: left; vertical-align: top; }
 .code-box { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; line-height: 1.45; }
+.spoil { filter: blur(5px); cursor: pointer; user-select: none; transition: filter .2s; }
+.spoil.show { filter: none; user-select: text; }
+.spoil-badge { color: var(--c-spoil); border-color: var(--c-spoil); }
+@media (prefers-reduced-motion: reduce) { .spoil { transition: none; } }
 </style>
 </head>
 <body>
@@ -414,6 +419,7 @@ tr[data-topic]:hover td:first-child { color: var(--accent); }
           <option value="HUMAN_REVIEW">Chuyển người duyệt</option>
           <option value="AUTO_REPLY">Tự động trả lời</option>
           <option value="IGNORE">Bỏ qua</option>
+          <option value="BLOCK">Chặn (spoiler)</option>
         </select>
         <select id="bfFlag">
           <option value="">Tất cả cờ</option>
@@ -438,7 +444,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const api = async (p, body) => { const r = await fetch(p, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
 const PRIO = { urgent: "Khẩn cấp", high: "Cao", medium: "Trung bình", low: "Thấp" };
 const SENT = { positive: "Tích cực", neutral: "Trung lập", negative: "Tiêu cực", mixed: "Lẫn lộn" };
-const ACTION = { AUTO_REPLY: "Tự động trả lời", HUMAN_REVIEW: "Chuyển người duyệt", ESCALATE: "Chuyển nhóm chuyên trách", IGNORE: "Bỏ qua" };
+const ACTION = { AUTO_REPLY: "Tự động trả lời", HUMAN_REVIEW: "Chuyển người duyệt", ESCALATE: "Chuyển nhóm chuyên trách", IGNORE: "Bỏ qua", BLOCK: "Chặn (spoiler)" };
+// a blocked spoiler stays hidden everywhere in the feed; click to peek (the moderator detail view shows it in full)
+const shown = (r, text) => r.is_spoiler ? `<span class="spoil" title="Bình luận tiết lộ nội dung phim đã bị chặn. Bấm để xem">${esc(text)}</span>` : esc(text);
+document.addEventListener("click", (e) => { const s = e.target.closest?.(".spoil"); if (s) { s.classList.toggle("show"); e.stopPropagation(); } }, true);
 const pct = (x) => x == null ? "–" : `${Math.round(x * 100)}%`;
 let state = null, viewName = "priority", selected = null, topicLabel = {};
 
@@ -467,6 +476,7 @@ function card(r, full = true) {
       <span class="badge s-${r.sentiment}">${SENT[r.sentiment]}</span>
       ${r.is_spam ? '<span class="badge">Spam</span>' : r.is_off_topic ? '<span class="badge">Không liên quan</span>' : ""}
       ${r.is_toxic ? '<span class="badge" style="border-color:var(--c-neg);color:var(--c-neg)">🤬 Nhạy cảm</span>' : ""}
+      ${r.is_spoiler ? `<span class="badge spoil-badge" title="${esc(r.spoiler_reason || "")}">🚫 Đã chặn: spoiler</span>` : ""}
       ${r.is_ambiguous ? '<span class="badge amb">⚠ Mơ hồ</span>' : ""}
     </div>
     <div class="cmp"><div><small>Câu gốc</small>${r.explain ? highlight(r.explain) : esc(r.original)}</div><div><small>Đã chuẩn hoá</small>${esc(r.normalized)}</div></div>
@@ -519,9 +529,9 @@ async function refresh() {
   renderMatrix(s.matrix); renderActionChart(s.by_action || {}); renderFilmChart(s.by_film || []); renderEval(state.eval); renderAlerts(state.alerts || []);
 }
 
-const ACTION_COLOR = { ESCALATE: "var(--p-urgent)", HUMAN_REVIEW: "var(--p-high)", AUTO_REPLY: "var(--c-pos)", IGNORE: "var(--c-neu)" };
+const ACTION_COLOR = { ESCALATE: "var(--p-urgent)", HUMAN_REVIEW: "var(--p-high)", AUTO_REPLY: "var(--c-pos)", IGNORE: "var(--c-neu)", BLOCK: "var(--c-spoil)" };
 function renderActionChart(byAction) {
-  const entries = ["ESCALATE", "HUMAN_REVIEW", "AUTO_REPLY", "IGNORE"]
+  const entries = ["ESCALATE", "HUMAN_REVIEW", "AUTO_REPLY", "IGNORE", "BLOCK"]
     .map((k) => [k, byAction[k] || 0])
     .filter(([, n]) => n > 0 || Object.keys(byAction).length);
   const total = entries.reduce((s, [, n]) => s + n, 0);
@@ -592,8 +602,8 @@ async function loadList() {
   ].filter(Boolean);
   $("#list").innerHTML = (activeFilters.length ? `<div class="muted">Lọc: ${activeFilters.join(" · ")} · <a href="#" id="clearTopic">bỏ lọc</a></div>` : "") +
     (items.length ? items.map((r) => `<div class="msg p-${r.priority} ${r.message_id === selected ? "sel" : ""}" data-id="${esc(r.message_id)}">
-      <div>${esc(r.original)}</div>
-      <div class="meta"><span class="badge pbadge p-${r.priority}">${PRIO[r.priority]}</span><span>${esc(r.topic_label)}</span><span class="s-${r.sentiment}">${SENT[r.sentiment]}</span>${r.is_toxic ? '<span style="color:var(--c-neg)">🤬 nhạy cảm</span>' : ""}${r.is_ambiguous ? '<span class="amb">⚠ mơ hồ</span>' : ""}${r.is_spam ? "<span>spam</span>" : ""}${r.stage === "queued" ? '<span title="Đã xếp loại bằng mô hình nhanh, đang chờ AI">⏳ chờ AI</span>' : ""}<span>${esc(r.platform)} · ${esc(r.message_id)}</span></div>
+      <div>${shown(r, r.original)}</div>
+      <div class="meta"><span class="badge pbadge p-${r.priority}">${PRIO[r.priority]}</span><span>${esc(r.topic_label)}</span><span class="s-${r.sentiment}">${SENT[r.sentiment]}</span>${r.is_spoiler ? '<span class="spoil-badge">🚫 đã chặn spoiler</span>' : ""}${r.is_toxic ? '<span style="color:var(--c-neg)">🤬 nhạy cảm</span>' : ""}${r.is_ambiguous ? '<span class="amb">⚠ mơ hồ</span>' : ""}${r.is_spam ? "<span>spam</span>" : ""}${r.stage === "queued" ? '<span title="Đã xếp loại bằng mô hình nhanh, đang chờ AI">⏳ chờ AI</span>' : ""}<span>${esc(r.platform)} · ${esc(r.message_id)}</span></div>
     </div>`).join("") + (total > items.length ? `<div class="muted">… và ${total - items.length} bình luận khác</div>` : "") : '<div class="empty">Không có bình luận nào.</div>');
 }
 
@@ -609,7 +619,7 @@ async function loadReel() {
   const when = (v) => v ? new Date(v).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "";
   $("#frames").innerHTML = items.map((r) => `<div class="frame p-${r.priority} ${!first && !onReel.has(r.message_id) ? "enter" : ""}" data-id="${esc(r.message_id)}" title="${esc(PRIO[r.priority])} · ${esc(r.topic_label)}">
     <footer><span class="t">${esc(r.topic_label)}</span><span class="s-${r.sentiment}">${SENT[r.sentiment]}</span></footer>
-    <p>${esc(r.original)}</p>
+    <p>${shown(r, r.original)}</p>
     <footer><span>${esc(r.film_title || r.platform)}</span><span>${when(r.created_at)}</span>${r.stage === "queued" ? "<span>chờ AI</span>" : ""}</footer></div>`).join("");
   items.forEach((r) => onReel.add(r.message_id));
 }
@@ -916,13 +926,13 @@ function renderBatchTable() {
     <tr><th>message_id</th><th>Câu gốc</th><th>Đã chuẩn hoá</th><th>Chủ đề</th><th>Cảm xúc</th><th>Ưu tiên</th><th>Action</th><th>Cờ</th></tr>
     ${list.slice(0, 300).map((r) => `<tr>
       <td><b>${esc(r.message_id)}</b>${r.is_retry ? '<br><small class="muted">retry</small>' : ""}</td>
-      <td>${esc(r.original)}</td>
-      <td>${esc(r.normalized)}</td>
+      <td>${shown(r, r.original)}</td>
+      <td>${shown(r, r.normalized)}</td>
       <td>${esc(r.topic_label || r.topic)}</td>
       <td><span class="s-${r.sentiment}">${SENT[r.sentiment] || esc(r.sentiment)}</span></td>
       <td><span class="badge pbadge p-${r.priority}">${PRIO[r.priority] || esc(r.priority)}</span></td>
       <td>${esc(ACTION[r.action] || r.action)}</td>
-      <td>${r.is_spam ? "spam " : ""}${r.is_off_topic ? "off-topic " : ""}${r.is_toxic ? '<span style="color:var(--c-neg)">nhạy cảm</span> ' : ""}${r.is_ambiguous ? '<span class="amb">mơ hồ</span>' : ""}</td>
+      <td>${r.is_spam ? "spam " : ""}${r.is_off_topic ? "off-topic " : ""}${r.is_toxic ? '<span style="color:var(--c-neg)">nhạy cảm</span> ' : ""}${r.is_spoiler ? '<span class="spoil-badge">spoiler</span> ' : ""}${r.is_ambiguous ? '<span class="amb">mơ hồ</span>' : ""}</td>
     </tr>`).join("")}
   </table></div>${list.length > 300 ? `<div class="muted" style="margin-top:6px">Đang hiển thị 300/${list.length} dòng. Bấm Xuất CSV / Excel để xem toàn bộ.</div>` : ""}`;
 }
