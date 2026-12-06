@@ -104,7 +104,8 @@ function summary() {
   };
 }
 function alerts() {
-  return detectHotspots(all().map(({ item, result }) => ({ message_id: result.message_id, created_at: item.created_at, text: item.text, platform: item.platform, film_id: result.film_id, film_title: result.film_title, topic: result.topic, sentiment: result.sentiment, is_spam: result.is_spam })));
+  // demo inputs typed on the dashboard are not real traffic
+  return detectHotspots(all().filter((x) => !String(x.result.message_id).startsWith("DEMO_")).map(({ item, result }) => ({ message_id: result.message_id, created_at: item.created_at, text: item.text, platform: item.platform, film_id: result.film_id, film_title: result.film_title, topic: result.topic, sentiment: result.sentiment, is_spam: result.is_spam })));
 }
 function latestEval() {
   const files = ["out/eval-llm/eval.json", "out/eval.json"].map((f) => path.join(ROOT, f)).filter((f) => fs.existsSync(f));
