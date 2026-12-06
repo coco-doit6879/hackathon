@@ -7,7 +7,9 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 
 const DEFAULT_MODEL = process.env.EMBED_MODEL || "Xenova/paraphrase-multilingual-MiniLM-L12-v2";
-const DEFAULT_THREADS = Math.min(3, Math.max(2, Math.floor(os.cpus().length / 2)));
+// 1 dedicated OS worker thread keeps embeddings off the main WebSocket loop while letting ONNX Runtime
+// use its own internal C++ threadpool safely (avoids Node 24 multi-isolate N-API races in onnxruntime-node).
+const DEFAULT_THREADS = 1;
 
 class WorkerPool {
   constructor(size = DEFAULT_THREADS) {
