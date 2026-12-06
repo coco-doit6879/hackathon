@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { loadDataset } from "../src/dataset.js";
 import { loadTrack } from "../src/config.js";
 import { trainModels } from "../src/textmodel.js";
-import { analyze, route, SpamTracker, llmKey } from "../src/analyze.js";
+import { analyze, route, SpamTracker, llmKey, ironyPair } from "../src/analyze.js";
 
 let track, ctx;
 before(async () => {
@@ -98,4 +98,19 @@ test("LLM cache key: same words in the same situation share one model call", () 
   assert.notEqual(llmKey(base), llmKey({ ...base, message_type: "reply" }));
   assert.notEqual(llmKey(base), llmKey({ ...base, grounding: { status: "answered", superseded: ["SCH0003"] } }));
   assert.notEqual(llmKey(base), llmKey({ ...base, profile: { moderation_note: "từng spam link" } }));
+});
+
+test("sarcasm: praise next to a bad outcome is flagged, never auto-replied, never positive", async () => {
+  for (const text of ["Phim hay đến mức mình ngủ ngon lành suốt 2 tiếng trong rạp, chữa mất ngủ cực hiệu quả luôn",
+    "Diễn xuất của nam chính thật sự xuất sắc và ổn định, 10 cảnh như 1, giữ đúng một biểu cảm từ đầu tới cuối"]) {
+    assert.ok(ironyPair(text), text);
+    const r = await run(text);
+    assert.notEqual(r.sentiment, "positive", text);
+    assert.notEqual(r.action, "AUTO_REPLY", text);
+    assert.ok(r.ambiguity_reasons.some((x) => /mỉa mai/.test(x)), text);
+  }
+  // genuine praise, including "could not sleep" because it was haunting, stays clean
+  for (const text of ["Mình xem xong ngủ không được vì phim ám ảnh quá, hay thật sự", "Cảm ơn ad đã hỗ trợ nhanh, giờ xem được rồi ạ", "Diễn xuất của nữ chính xuất sắc, cảnh cuối nổi da gà luôn"])
+    assert.ok(!ironyPair(text), text);
+  assert.equal(route({ topic: "content_feedback", sentiment: "negative", confidence: 0.95, is_sarcastic: true }).action, "HUMAN_REVIEW");
 });

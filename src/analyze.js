@@ -48,6 +48,11 @@ export function normalize(raw) {
 
 // ---------- M1: spam / duplicate tracking across the stream ----------
 const DEICTIC = /\b(cai do|cai kia|cai nay thi|vay con|the con|nhu tren|chuyen do|van de do|vu do)\b/;
+// irony backstop (folded text): a praise word next to a typical bad outcome. A small local model misses these
+// ("hay đến mức ngủ ngon trong rạp"), so the pair alone flags the comment for a person and stops an auto-reply.
+const IRONY_PRAISE = /\b(hay (qua|den|that|ghe|lam)|xuat sac|dinh (cao|that)|tuyet voi|xin (that|qua|ghe)|chuan (that|qua|ghe)|cam on|dang (dong )?tien|sang tao|on dinh|logic|song dong|chu dao|nhanh (lam|ghe|that))\b/;
+const IRONY_BAD = /\b(ngu (ngon|gat|quen)|buon ngu|chua mat ngu|ru ngu|mot bieu cam|1 bieu cam|canh nhu (1|mot)|dien do|mat go|doan (truoc|duoc het)|nhu game|game doi dau|kinh mo|xem quang cao|phi tien|tru tien|chua xem duoc|xoay vong|doi tiep|moi (co )?\d+ (ngay|tuan|thang))\b/;
+export const ironyPair = (text) => { const f = fold(text); return IRONY_PRAISE.test(f) && IRONY_BAD.test(f); };
 const SPAM_RE = [/kiem tien/, /click (vao )?link/, /nha cai/, /nap dau/, /vay tien/, /tang (like|follow|sub)/, /ban (tai khoan|acc)/, /\.(xyz|top|click|vip)\b/, /khong can the chap/, /uy tin so 1/];
 export class SpamTracker {
   constructor({ windowMin = 60, minAuthors = 3 } = {}) { this.seen = new Map(); this.windowMs = windowMin * 60e3; this.minAuthors = minAuthors; }
@@ -85,14 +90,16 @@ function schemaFor(track) {
   const topics = track.topics.map((t) => t.id);
   return z.object({
     normalized_text: z.string().describe("the comment rewritten in standard Vietnamese: restore diacritics, expand teencode/abbreviations, keep meaning and tone; do not add information"),
+    // the model writes JSON in schema order: read the intent and the irony before picking a sentiment
+    intent: z.string().describe("short Vietnamese phrase: what the writer actually means or feels, read past the literal words"),
+    is_sarcastic: z.boolean().describe("true if the literal words praise but the intent is a complaint (mỉa mai)"),
     topic: z.enum(topics),
     secondary_topic: z.enum([...topics, "none"]),
-    sentiment: z.enum(SENTIMENTS),
+    sentiment: z.enum(SENTIMENTS).describe("sentiment of the intent, not of the literal words"),
     priority: z.enum(LEVELS),
     confidence: z.number().describe("0..1, how sure you are about topic+sentiment"),
     is_spam: z.boolean(),
     is_off_topic: z.boolean(),
-    is_sarcastic: z.boolean(),
     is_ambiguous: z.boolean().describe("true if the comment alone does not allow a clear topic/sentiment (too short, missing context, could mean several things)"),
     ambiguity_reason: z.string().describe("short Vietnamese reason, empty if not ambiguous"),
     priority_reason: z.string().describe("one short Vietnamese sentence"),
@@ -111,7 +118,10 @@ async function llmTier(item, norm, track, neighbors) {
     system:
       `You analyse social media comments about "${track.brand.name}" for the channel moderation team.\n` +
       `Topics (pick the main one):\n${topics}\n\nPriority levels:\n${rules}\n\n` +
-      `Vietnamese social text uses teencode (ko=không, dc=được, j=gì, z=vậy, mk=mình), missing diacritics, emojis and sarcasm ("dịch vụ tuyệt vời ghê, 3 ngày chưa xem được 🙂" is negative). Read the intent.\n` +
+      `Vietnamese social text uses teencode (ko=không, dc=được, j=gì, z=vậy, mk=mình), missing diacritics and emojis. Read the intent, not the literal words.\n` +
+      `Sarcasm (mỉa mai) is common: praise words ("hay", "xuất sắc", "đỉnh", "tuyệt vời", "xịn", "chuẩn", "cảm ơn", "đáng tiền", "sáng tạo") attached to an outcome that is bad for a viewer: falling asleep or being bored, being predictable, one flat expression, looking cheap or broken, paying for nothing, waiting forever, being compared to something bad. That is a complaint: is_sarcastic=true, sentiment negative. ` +
+      `Examples: "Âm thanh sống động thật, nghe tiếng hàng xóm rõ hơn tiếng diễn viên" = negative; "Cốt truyện logic ghê, nhân vật chết 3 lần vẫn sống" = negative; "Hỗ trợ nhanh lắm, mới 2 tuần đã được trả lời" = negative; "dịch vụ tuyệt vời ghê, 3 ngày chưa xem được 🙂" = negative.\n` +
+      `Genuine praise has an outcome that shows the viewer was moved or hooked (cried, goosebumps, binge-watched, could not sleep because it was haunting): "Phim hay tới mức thức trắng đêm cày hết" = positive.\n` +
       `Use the post being commented on to resolve short comments. If the comment is still unclear, set is_ambiguous=true and keep confidence low instead of guessing.\n` +
       `Spam = ads, scams, link farming, bot repetition -> topic "spam". Unrelated chatter -> topic "off_topic". Both get priority low.\n` +
       `Write normalized_text, priority_reason and ambiguity_reason in Vietnamese (tiếng Việt có dấu), never in English.\n` +
@@ -143,14 +153,17 @@ export function route(r, track = {}) {
   if (escalate.includes(r.topic) || (r.pii?.length && r.priority === "urgent")) return { action: "ESCALATE", action_rule: "AUTO003", action_reason: r.topic === "copyright" ? "pháp lý / bản quyền: chuyển nhóm chuyên trách" : "bảo mật / lộ dữ liệu cá nhân: chuyển nhóm chuyên trách" };
   if (review.includes(r.topic)) return { action: "HUMAN_REVIEW", action_rule: "AUTO002", action_reason: "thanh toán / hoàn tiền: luôn cần người xét" };
   if (r.sentiment === "negative" || r.sentiment === "mixed") return { action: "HUMAN_REVIEW", action_rule: "AUTO002", action_reason: "khiếu nại: cần người xét ngữ cảnh" };
+  if (r.is_sarcastic) return { action: "HUMAN_REVIEW", action_rule: "AUTO005", action_reason: "mỉa mai: lời khen nhưng ý chê, không tự trả lời" };
   if (r.is_ambiguous) return { action: "HUMAN_REVIEW", action_rule: "AUTO005", action_reason: "mơ hồ: hỏi lại thay vì đoán (POL010)" };
   if (r.confidence < threshold) return { action: "HUMAN_REVIEW", action_rule: "AUTO005", action_reason: `độ tin cậy ${r.confidence} < ${threshold}` };
   return { action: "AUTO_REPLY", action_rule: "AUTO001", action_reason: `độ tin cậy ${r.confidence} ≥ ${threshold}, rủi ro thấp` };
 }
 
+// bump when the prompt or schema changes, so cached readings from the old prompt are not reused
+const LLM_PROMPT_VERSION = 2;
 export function llmKey(item) {
   const g = item.grounding;
-  return JSON.stringify([String(item.text).trim().toLowerCase(), item.conversation_history || "", item.message_type === "reply",
+  return JSON.stringify([LLM_PROMPT_VERSION, String(item.text).trim().toLowerCase(), item.conversation_history || "", item.message_type === "reply",
     g ? [g.status, Boolean(g.superseded?.length), Boolean(g.mismatch)] : null, item.profile?.moderation_note || "", Boolean(item.profile?.is_brand)]);
 }
 
@@ -187,6 +200,10 @@ export async function analyze(item, track, ctx = {}) {
   const nbTopic = nb?.topic[0]?.label, nbSent = nb?.sentiment[0]?.label;
   let topic = llm?.topic || (topicIds.includes(nbTopic) ? nbTopic : null) || track.topics.find((t) => t.fallback)?.id || topicIds[0];
   let sentiment = llm?.sentiment || nbSent || "neutral";
+  // irony is a complaint whatever label the model gave the literal words
+  const irony = ironyPair(`${item.text} ${norm.normalized}`);
+  const is_sarcastic = Boolean(llm?.is_sarcastic) || irony;
+  if (is_sarcastic && sentiment === "positive") sentiment = "negative";
   let priority = llm?.priority || nb?.priority[0]?.label || "low";
   const spamTopics = track.spam_topics || ["spam", "off_topic"];
 
@@ -208,7 +225,10 @@ export async function analyze(item, track, ctx = {}) {
 
   // priority: model level, then transparent rule adjustments
   const reasons = [];
-  if (llm?.priority_reason) reasons.push(llm.priority_reason);
+  const ironyOverride = is_sarcastic && (llm ? llm.sentiment === "positive" : nbSent === "positive");
+  // the model's own reason argues from the literal praise: replace it with what actually decided the label
+  if (ironyOverride) reasons.push(`${llm ? "AI" : "mô hình nhanh"} đọc là khen, nhưng lời khen đi cùng một hệ quả xấu: xếp tiêu cực (mỉa mai)`);
+  else if (llm?.priority_reason) reasons.push(llm.priority_reason);
   const folded = fold(norm.normalized + " " + item.text);
   const crisis = (track.escalation?.keywords || []).filter((k) => has(folded, k));
   if (spamTopics.includes(topic) || is_spam) { priority = "low"; reasons.push("spam / không liên quan"); }
@@ -242,14 +262,14 @@ export async function analyze(item, track, ctx = {}) {
   if (needsContext && !is_spam) amb.push(contextTopic ? `câu chỉ tham chiếu tin trước ("cái đó / cái kia"): chủ đề suy từ ngữ cảnh trước đó (${contextTopic.label})` : item.conversation_history ? `câu chỉ tham chiếu tin trước ("cái đó / cái kia"): cần đọc cả luồng` : `câu chỉ tham chiếu tin trước ("cái đó / cái kia") nhưng không có ngữ cảnh: cần hỏi lại`);
   if (llm?.is_ambiguous) amb.push(llm.ambiguity_reason || "AI đánh giá là mơ hồ");
   if (!is_spam && norm.words <= 3 && !crisis.length) amb.push("quá ngắn, thiếu ngữ cảnh");
-  if (llm?.is_sarcastic) amb.push("có dấu hiệu mỉa mai");
+  if (is_sarcastic && !is_spam) amb.push(llm?.is_sarcastic ? "có dấu hiệu mỉa mai: lời khen nhưng ý chê" : "có thể mỉa mai: lời khen đi cùng một hệ quả xấu");
   // disagreement only matters when the fast tier is itself confident
   if (item.grounding && !is_spam && (item.grounding.status === "unknown_episode" || item.grounding.mismatch)) amb.push(item.grounding.mismatch ? `nhắc phim khác bài đăng: ${item.grounding.mismatch}` : "không xác định được phim/tập trong catalog: cần hỏi lại (POL010)");
   if (nb && llm && agreeTopic === false && !is_spam && (nb.topic[0]?.p ?? 0) >= 0.6) amb.push(`hai tầng phân loại khác nhau (AI: ${topic}, mô hình nhanh: ${nbTopic})`);
   if (!is_spam && confidence < 0.5) amb.push(`độ tin cậy thấp (${confidence})`);
   if (llm?.secondary_topic && llm.secondary_topic !== "none" && llm.secondary_topic !== topic && !amb.length && confidence < 0.7) amb.push(`có thể thuộc cả chủ đề ${llm.secondary_topic}`);
 
-  const routing = route({ topic, sentiment, priority, confidence, is_spam, is_off_topic, is_ambiguous: amb.length > 0, needs_context: needsContext, pii: norm.pre.pii, crisis }, track);
+  const routing = route({ topic, sentiment, priority, confidence, is_spam, is_off_topic, is_sarcastic: is_sarcastic && !is_spam, is_ambiguous: amb.length > 0, needs_context: needsContext, pii: norm.pre.pii, crisis }, track);
 
   return {
     message_id: item.message_id,
@@ -269,7 +289,7 @@ export async function analyze(item, track, ctx = {}) {
     sentiment, priority, priority_reasons: [...new Set(reasons)],
     confidence,
     is_ambiguous: amb.length > 0, ambiguity_reasons: amb,
-    is_sarcastic: Boolean(llm?.is_sarcastic),
+    is_sarcastic,
     tiers: {
       llm: llm ? { topic: llm.topic, sentiment: llm.sentiment, priority: llm.priority, confidence: llm.confidence } : null,
       fast: nb ? { topic: nb.topic.slice(0, 3).map((x) => ({ ...x, p: Number(x.p.toFixed(2)) })), sentiment: nb.sentiment.slice(0, 2).map((x) => ({ ...x, p: Number(x.p.toFixed(2)) })), priority: nb.priority[0]?.label } : null,
