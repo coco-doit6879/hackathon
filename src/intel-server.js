@@ -20,8 +20,10 @@ import { llmEnabled, model, provider, llmStatus } from "./llm.js";
 const PORT = Number(process.env.PORT || 3000);
 const track = loadTrack(process.env.TRACK && !/^[123]$/.test(process.env.TRACK) ? process.env.TRACK : "social");
 const DATA = process.env.DATA_DIR || track.dataset;
-const CONC = Number(process.env.LLM_CONCURRENCY || 1);
-const BATCH_SIZE = Math.max(1, Math.min(10, Number(process.env.LLM_BATCH_SIZE || 5)));
+const CONC = Number(process.env.LLM_CONCURRENCY || 2);
+const BATCH_SIZE = Math.max(1, Math.min(10, Number(process.env.LLM_BATCH_SIZE || 6)));
+const BATCH_WAIT_MS = Number(process.env.LLM_BATCH_WAIT_MS || 100);
+const INGEST_CONC = Math.max(1, Math.min(32, Number(process.env.INGEST_CONCURRENCY || 16)));
 const STORE = path.resolve(ROOT, process.env.INTEL_DIR || "data/intel");
 fs.mkdirSync(STORE, { recursive: true });
 const RESULTS = path.join(STORE, "results.jsonl");
@@ -39,16 +41,19 @@ async function loadData() {
   const labeled = [...new Map(ds.items.filter((i) => i.expected?.topic).map((i) => [i.message_id, i])).values()];
   models = labeled.length ? trainModels(labeled) : null;
   console.log(`dataset ${DATA}: ${ds.items.length} messages · ${labeled.length} labeled → fast tier ${models ? "trained" : "OFF"}`);
-  // Warm up local MiniLM vector store in background so server starts immediately
+  // Warm up multi-threaded local MiniLM vector store in background so server starts immediately
   vectors.init(labeled).then((ok) => {
-    if (ok) console.log(`[vector] ready: ${vectors.size} embeddings (MiniLM-L12-v2)`);
+    if (ok) console.log(`[vector] ready: ${vectors.size} embeddings across ${vectors.threads} worker threads (MiniLM-L12-v2)`);
   }).catch((e) => console.warn(`[vector] init error: ${e.message}`));
 }
 
-// ---------- results store ----------
+// ---------- results store (async non-blocking disk append) ----------
 const results = new Map(); // message_id -> { result, item, source, stage, received_at }
 if (fs.existsSync(RESULTS)) for (const l of fs.readFileSync(RESULTS, "utf8").split("\n")) { if (!l) continue; try { const r = JSON.parse(l); results.set(r.result.message_id, r); } catch {} }
-const save = (rec) => { results.set(rec.result.message_id, rec); fs.appendFileSync(RESULTS, JSON.stringify(rec) + "\n"); };
+const save = (rec) => {
+  results.set(rec.result.message_id, rec);
+  fs.promises.appendFile(RESULTS, JSON.stringify(rec) + "\n").catch(() => {});
+};
 
 // ---------- queue: fast result now, LLM refinement by priority ----------
 const RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
@@ -63,6 +68,37 @@ class LlmCache extends Map {
 }
 const llmCache = new LlmCache(path.join(STORE, "llm-cache.jsonl"));
 const stats = { received: 0, fast: 0, llm: 0, llm_cached: 0, rules: 0, vector: 0, memory: 0, fast_sure: 0, llm_errors: 0, started_at: new Date().toISOString() };
+
+const inFlightIds = new Set();
+const ingestQueue = [];
+let ingestRunning = 0;
+
+function enqueueIngest(item, source, meta = {}) {
+  if (!item?.message_id || !item.text) return Promise.resolve(null);
+  const prev = results.get(item.message_id);
+  if (prev) return Promise.resolve(prev);
+  if (inFlightIds.has(item.message_id)) return Promise.resolve(null);
+  inFlightIds.add(item.message_id);
+  return new Promise((resolve) => {
+    ingestQueue.push({ item, source, meta, resolve });
+    drainIngest();
+  });
+}
+
+function drainIngest() {
+  while (ingestRunning < INGEST_CONC && ingestQueue.length) {
+    const job = ingestQueue.shift();
+    ingestRunning++;
+    ingest(job.item, job.source, job.meta)
+      .then((res) => job.resolve(res))
+      .catch((e) => { console.error(e.message); job.resolve(null); })
+      .finally(() => {
+        inFlightIds.delete(job.item.message_id);
+        ingestRunning--;
+        drainIngest();
+      });
+  }
+}
 
 async function ingest(item, source, meta = {}) {
   if (!item?.message_id || !item.text) return null;
@@ -80,7 +116,7 @@ async function ingest(item, source, meta = {}) {
   }
   const rec = { result: fast, item, source, stage: needsModel ? "queued" : "final", received_at: new Date().toISOString(), meta };
   save(rec);
-  if (needsModel) { queue.push(rec); queue.sort(byUrgency); pump(); }
+  if (needsModel) { queue.push(rec); queue.sort(byUrgency); schedulePump(); }
   return rec;
 }
 
@@ -89,9 +125,24 @@ async function ingest(item, source, meta = {}) {
 const LANE = { urgent: 0, high: 1, medium: 2, low: 2 };
 const byUrgency = (a, b) => LANE[a.result.priority] - LANE[b.result.priority] || String(b.received_at).localeCompare(String(a.received_at)) || String(b.item.created_at).localeCompare(String(a.item.created_at));
 
+let pumpTimer = null;
+let manualActive = 0;
+function schedulePump() {
+  if (manualActive > 0) return;
+  if (queue.length >= BATCH_SIZE) {
+    clearTimeout(pumpTimer);
+    pumpTimer = null;
+    pump();
+    return;
+  }
+  if (!pumpTimer && queue.length) {
+    pumpTimer = setTimeout(() => { pumpTimer = null; pump(); }, BATCH_WAIT_MS);
+  }
+}
+
 function pump() {
-  while (running < CONC && queue.length) {
-    // Step 4: micro-batch 5-10 hard cases into a single qwen2.5:3b call
+  while (manualActive === 0 && running < CONC && queue.length) {
+    // Step 4: micro-batch 5-10 hard cases into a single qwen2.5:3b call across CONC parallel workers
     const batch = queue.splice(0, BATCH_SIZE);
     running++;
     analyzeBatch(batch.map((r) => r.item), track, { models, spam, llmCache, vectors }).then((outs) => {
@@ -103,14 +154,14 @@ function pump() {
         else if (!r.llm_skipped) stats.llm_errors++;
         save({ ...rec, result: r, stage: "final", analysed_at: new Date().toISOString() });
       }
-    }).catch((e) => { stats.llm_errors += batch.length; console.error(e.message); }).finally(() => { running--; pump(); });
+    }).catch((e) => { stats.llm_errors += batch.length; console.error(e.message); }).finally(() => { running--; schedulePump(); });
   }
 }
 
-// ---------- live stream ----------
+// ---------- live stream (non-blocking multi-worker ingest) ----------
 const stream = new StreamClient({
   dir: path.join(ROOT, "data", "stream"),
-  onMessage: (payload, meta) => ingest(toItem(payload, ds), "stream", meta).catch((e) => console.error(e.message)),
+  onMessage: (payload, meta) => { enqueueIngest(toItem(payload, ds), "stream", meta); },
   log: (m) => console.log(m),
 });
 
@@ -141,7 +192,7 @@ function startReplay({ rate = 10, limit, fresh = true } = {}) {
     results.clear(); queue.length = 0; spam = new SpamTracker();
   }
   stream.disconnect(); // live data from later dates would mix with the replayed clock
-  const client = new StreamClient({ dir: path.join(ROOT, "data", "replay", String(Date.now())), onMessage: (payload, meta) => ingest(toItem(payload, ds), "replay", meta).catch((e) => console.error(e.message)), log: () => {} });
+  const client = new StreamClient({ dir: path.join(ROOT, "data", "replay", String(Date.now())), onMessage: (payload, meta) => { enqueueIngest(toItem(payload, ds), "replay", meta); }, log: () => {} });
   rate = Math.max(1, Math.min(200, Number(rate) || 10));
   replay = { state: "running", rate, total: events.length, sent: 0, started_at: new Date().toISOString(), client };
   const tick = () => {
@@ -217,6 +268,7 @@ const routes = {
     engine: llmEnabled() ? { mode: "llm", provider: provider(), model: model() } : { mode: "fast" },
     stream: { ...stream.status, missing: stream.status.missing.slice(-5) },
     queue: { waiting: queue.length, running, ...stats, by_priority: queue.reduce((m, r) => ((m[r.result.priority] = (m[r.result.priority] || 0) + 1), m), {}) },
+    workers: { vector_threads: vectors.threads, ingest_active: ingestRunning, ingest_queued: ingestQueue.length, ingest_concurrency: INGEST_CONC, llm_workers: CONC, llm_batch_size: BATCH_SIZE },
     batch: batchJob, summary: summary(), eval: latestEval(), alerts: alerts(), replay: replayStatus(),
     actions: all().reduce((m, x) => ((m[x.result.action] = (m[x.result.action] || 0) + 1), m), {}),
   }),
@@ -239,10 +291,14 @@ const routes = {
     if (body.message_id && !body.text) item = ds.items.find((i) => i.message_id === body.message_id) || results.get(body.message_id)?.item;
     if (!item && body.message_id && !body.text) throw Object.assign(new Error(`message_id ${body.message_id} không có trong dữ liệu`), { code: 404 });
     item ||= toItem({ message_id: body.message_id || `DEMO_${Date.now().toString(36)}`, content: body.text, platform: body.platform || "facebook", post_id: body.post_id, social_user_id: body.social_user_id, conversation_history: body.conversation_history, created_at: body.created_at || new Date().toISOString() }, ds);
-    const r = await analyze(item, track, { models, spam, llmCache, vectors });
+    manualActive++;
+    let r;
+    try { r = await analyze(item, track, { models, spam, llmCache, vectors }); }
+    finally { manualActive--; schedulePump(); }
     save({ result: r, item, source: "manual", stage: "final", received_at: new Date().toISOString() });
     return { ...view(results.get(r.message_id)), detail: r, explain: explain(results.get(r.message_id)) };
   },
+  "POST /api/queue/clear": () => { const cleared = queue.length; queue.length = 0; return { cleared }; },
   // run the whole dataset (or N rows) through the queue
   "POST /api/batch": async ({ body }) => {
     const rows = [...new Map(ds.items.map((i) => [i.message_id, i])).values()].filter((i) => !results.has(i.message_id)).slice(0, Number(body.limit) || Infinity);

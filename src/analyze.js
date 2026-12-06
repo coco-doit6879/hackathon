@@ -14,7 +14,9 @@ const bump = (p, n = 1) => LEVELS[Math.min(LEVELS.length - 1, Math.max(0, LEVELS
 
 // ---------- M1: normalisation ----------
 const EMOJI = {
-  "😡": "tức giận", "🤬": "tức giận", "😤": "bực bội", "🙄": "chán", "👎": "chê", "😭": "thất vọng", "😢": "buồn",
+  "😡": "tức giận", "🤬": "tức giận", "😠": "tức giận", "😤": "bực bội", "🙄": "chán", "😒": "chán / chê",
+  "😑": "chán nản", "👎": "chê", "🤢": "ghê / chê", "🤮": "rất tệ", "😭": "thất vọng", "😢": "buồn",
+  "😞": "thất vọng", "😔": "buồn", "😩": "chán nản", "😫": "chán nản", "💔": "thất vọng",
   "😍": "rất thích", "🥰": "yêu thích", "❤️": "yêu thích", "❤": "yêu thích", "👍": "khen / đồng ý", "🔥": "hào hứng", "😂": "buồn cười",
   "🤔": "thắc mắc", "🙏": "mong / cảm ơn", "😅": "ngượng", "🤷": "không biết", "😳": "ngạc nhiên",
   "🙂": "cười nhạt (có thể mỉa mai)", "🙃": "mỉa mai",
@@ -22,7 +24,7 @@ const EMOJI = {
 const EXTRA_TEEN = {
   mk: "mình", mik: "mình", wá: "quá", wa: "quá", bít: "biết", hok: "không", hem: "không", hông: "không",
   nhìu: "nhiều", iu: "yêu", ok: "ok", oki: "ok", hóng: "hóng", xỉu: "xỉu", trc: "trước", sr: "xin lỗi",
-  pls: "làm ơn", ae: "anh em", ạd: "admin", đk: "đăng ký",
+  pls: "làm ơn", ae: "anh em", ạd: "admin", đk: "đăng ký", gê: "ghê",
   fjm: "phim", nài: "này", cũg: "cũng", nhg: "nhưng", mừ: "mà", lun: "luôn", tr: "trời", chời: "trời",
   bùn: "buồn", mún: "muốn", thui: "thôi", thuii: "thôi", đỉnk: "đỉnh", kout: "cao",
   zề: "về", rùi: "rồi", tui: "tôi", thik: "thích", òi: "rồi", òii: "rồi", zới: "với", ny: "người yêu",
@@ -75,6 +77,9 @@ const SPAM_RE = [
   /(zalo|ib|inbox).{0,25}(acc vip|gia re|ca do|ban acc|khuyen mai hot)/,
 ];
 const NEGATION_RE = /\b(khong|chua|chang|eo|deo|cha)\b/;
+const EXPLICIT_NEG_RE = /\b(xam|xam xi|nham|nham nhi|do te|phim do|chan ghe|chan qua|chan ngat|nhat nheo|gia tran|che nha|phi tien|te qua|te hai|te lam|qua te|qua do|that vong|cung do|vo nghia|nham chan)\b/;
+const NEG_EMOJI_RE = /[😒🙄👎😡🤬😠😤🤮🤢😞💔]/u;
+const MIXED_CUE_RE = /\b(nhung|nhung ma|tuy nhien|cung duoc|tam on|duoc cai)\b/;
 const RESOLVED_RE = /\b(da het loi|het loi roi|da xem duoc|xem duoc roi|da fix|het lag|ok roi)\b/;
 
 // Step 3: Hard OTT keyword rules -> lock in technical/billing/security at confidence 0.92 without calling LLM
@@ -101,7 +106,7 @@ function hasSentimentConflict(rawText, norm, matchSentiment) {
   if (rawText.includes("🙃") || rawText.includes("🙂")) return true;
   if (ironyPair(`${rawText} ${norm.normalized}`)) return true;
   const f = fold(`${rawText} ${norm.normalized}`);
-  if (matchSentiment === "positive" && NEGATION_RE.test(f)) return true;
+  if (matchSentiment === "positive" && (NEGATION_RE.test(f) || EXPLICIT_NEG_RE.test(f) || NEG_EMOJI_RE.test(rawText))) return true;
   return false;
 }
 
@@ -348,6 +353,10 @@ export async function analyze(item, track, ctx = {}) {
   const irony = ironyPair(`${item.text} ${norm.normalized}`);
   const is_sarcastic = Boolean(llm?.is_sarcastic) || irony;
   if (is_sarcastic && (sentiment === "positive" || sentiment === "neutral")) sentiment = "negative";
+  // Explicit Vietnamese negative slang / negative emoji guard: never mislabel clear complaints as positive
+  if (sentiment === "positive" && !MIXED_CUE_RE.test(foldedAll) && (EXPLICIT_NEG_RE.test(foldedAll) || NEG_EMOJI_RE.test(item.text))) {
+    sentiment = "negative";
+  }
   let priority = ottRule?.priority || vector_hit?.priority || llm?.priority || nb?.priority[0]?.label || "low";
   if (memory_hit) ({ topic, sentiment, priority } = memory_hit);
   const spamTopics = track.spam_topics || ["spam", "off_topic"];
