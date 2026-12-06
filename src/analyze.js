@@ -76,7 +76,8 @@ function spamSignals(item, norm, dup) {
   if (p && (p.account_type === "bot" || (p.followers < 50 && (p.account_age_days ?? 999) < 30))) reasons.push("tài khoản mới, gần như không có người theo dõi");
   // a duplicate on its own is not spam (several real users can say "không xem được"): needs a second signal
   const strong = reasons.includes("mẫu quảng cáo / lừa đảo") || (reasons.length >= 2 && !(reasons.length === 2 && reasons.includes("có đường link") && !dup?.duplicate && !p));
-  return { is_spam: strong, reasons };
+  // content = the text itself looks like an ad / link farming; behaviour-only signals (copies, repeats) also fit a real complaint wave
+  return { is_spam: strong, content: reasons.includes("mẫu quảng cáo / lừa đảo") || reasons.includes("có đường link"), reasons };
 }
 
 // ---------- M2/M3: LLM tier ----------
@@ -121,7 +122,7 @@ async function llmTier(item, norm, track, neighbors) {
       (item.conversation_history ? `Earlier in this thread: ${item.conversation_history}\n` : "") +
       (item.message_type === "reply" && !item.conversation_history ? `This is a reply to another comment (not shown).\n` : "") +
       (item.film_context ? `Film this post is about (official catalog): ${item.film_context}\n` : "") +
-      (item.grounding ? `Schedule fact from the official catalog at comment time: ${item.grounding.answer}\n` : "") +
+      (item.grounding ? `Schedule fact from the official catalog at comment time (background only: judge sentiment from the commenter's own words; confusion or complaints about conflicting or missing schedules are negative): ${item.grounding.answer}\n` : "") +
       (p && (p.followers_known !== false || p.is_brand) ? `Author: ${p.is_brand ? "official brand account" : p.account_type || "user"}${p.followers_known !== false ? `, ${p.followers} followers` : ""}${p.verified ? ", verified" : ""}\n` : "") +
       (p?.moderation_note ? `Moderator note on author: ${p.moderation_note}\n` : "") +
       (item.like_count ? `Likes on comment: ${item.like_count}\n` : "") +
@@ -178,7 +179,8 @@ export async function analyze(item, track, ctx = {}) {
   }
 
   // spam: rules OR model; never let a real complaint be swallowed by one weak signal
-  const is_spam = spam.is_spam || (llm ? llm.is_spam && llm.topic === "spam" : topic === "spam" && (nb?.topic[0]?.p ?? 0) > 0.6);
+  // many people repeating the same complaint is an incident, not spam: behaviour-only signals need the model to agree
+  const is_spam = (spam.is_spam && (spam.content || spamTopics.includes(topic))) || (llm ? llm.is_spam && llm.topic === "spam" : topic === "spam" && (nb?.topic[0]?.p ?? 0) > 0.6);
   const is_off_topic = topic === "off_topic" && !needsContext; // the chosen topic decides; the model's side flag is too noisy
   if (is_spam && !spamTopics.includes(topic)) topic = is_off_topic ? "off_topic" : "spam";
   if (spamTopics.includes(topic)) { sentiment = llm?.sentiment && topic === "off_topic" ? llm.sentiment : "neutral"; }

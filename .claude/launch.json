@@ -11,7 +11,21 @@
       "env": {
         "PORT": "3100",
         "LLM_PROVIDER": "ollama",
-        "STREAM_AUTOCONNECT": "false"
+        "STREAM_AUTOCONNECT": "true"
+      }
+    },
+    {
+      "name": "intel-replay-test",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "src/intel-server.js"
+      ],
+      "port": 3200,
+      "env": {
+        "PORT": "3200",
+        "LLM_PROVIDER": "mock",
+        "STREAM_AUTOCONNECT": "false",
+        "INTEL_DIR": "data/intel-replay-test"
       }
     },
     {

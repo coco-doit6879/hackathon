@@ -12,20 +12,22 @@ import { analyze, SpamTracker } from "./analyze.js";
 import { StreamClient, OFFICIAL_URL } from "./stream.js";
 import { sentimentTrend } from "./trend.js";
 import { detectHotspots } from "./hotspots.js";
+import { digest, writeBrief } from "./brief.js";
+import { wordEvidence } from "./textmodel.js";
 import { llmEnabled, model, provider, llmStatus } from "./llm.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const track = loadTrack(process.env.TRACK && !/^[123]$/.test(process.env.TRACK) ? process.env.TRACK : "social");
 const DATA = process.env.DATA_DIR || track.dataset;
 const CONC = Number(process.env.LLM_CONCURRENCY || 2);
-const STORE = path.join(ROOT, "data", "intel");
+const STORE = path.resolve(ROOT, process.env.INTEL_DIR || "data/intel");
 fs.mkdirSync(STORE, { recursive: true });
 const RESULTS = path.join(STORE, "results.jsonl");
 
 // ---------- data + models ----------
 let ds = { items: [], posts: new Map(), profiles: new Map(), labels: new Map(), files: {} };
 let models = null;
-const spam = new SpamTracker();
+let spam = new SpamTracker();
 async function loadData() {
   try { ds = await loadDataset(DATA); } catch (e) { console.warn(`dataset: ${e.message}`); }
   const labeled = [...new Map(ds.items.filter((i) => i.expected?.topic).map((i) => [i.message_id, i])).values()];
@@ -74,6 +76,58 @@ const stream = new StreamClient({
   log: (m) => console.log(m),
 });
 
+
+// ---------- replay: the recorded official stream, re-sent through a fresh StreamClient at N events/s ----------
+// Same code path as live (persist, dedupe event_id, retries by message_id, gaps), so a 3-minute demo shows
+// the dashboard fill up, the priority queue at work and hotspots firing when they did in the organisers' data.
+let replay = { state: "idle" };
+function recordedEvents() {
+  const dir = path.join(ROOT, "data", "official");
+  if (!fs.existsSync(dir)) return [];
+  const out = [];
+  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) for (const line of fs.readFileSync(path.join(dir, f), "utf8").split("\n")) {
+    if (!line.trim()) continue;
+    try { const o = JSON.parse(line); const m = o.raw ? JSON.parse(o.raw) : o; if (m.type === "event") out.push(m); } catch {}
+  }
+  // order as they were broadcast; the same event recorded by two recorders is kept twice (a duplicate delivery)
+  return out.sort((a, b) => (a.sequence_number ?? 0) - (b.sequence_number ?? 0));
+}
+function startReplay({ rate = 10, limit, fresh = true } = {}) {
+  stopReplay();
+  let events = recordedEvents();
+  if (limit) events = events.slice(0, Number(limit));
+  if (!events.length) throw Object.assign(new Error("Chưa có luồng nào được ghi (npm run record)"), { code: 400 });
+  if (fresh) {
+    // keep the previous results file, start the dashboard from zero
+    if (fs.existsSync(RESULTS) && fs.statSync(RESULTS).size) fs.renameSync(RESULTS, RESULTS.replace(/\.jsonl$/, `.${Date.now()}.jsonl`));
+    results.clear(); queue.length = 0; spam = new SpamTracker();
+  }
+  stream.disconnect(); // live data from later dates would mix with the replayed clock
+  const client = new StreamClient({ dir: path.join(ROOT, "data", "replay", String(Date.now())), onMessage: (payload, meta) => ingest(toItem(payload, ds), "replay", meta).catch((e) => console.error(e.message)), log: () => {} });
+  rate = Math.max(1, Math.min(200, Number(rate) || 10));
+  replay = { state: "running", rate, total: events.length, sent: 0, started_at: new Date().toISOString(), client };
+  const tick = () => {
+    if (replay.state !== "running") return;
+    // send in small bursts so high rates do not need sub-millisecond timers
+    const burst = Math.max(1, Math.round(rate / 10));
+    for (let k = 0; k < burst && replay.sent < events.length; k++) client.handle(JSON.stringify(events[replay.sent++]));
+    if (replay.sent >= events.length) { replay.state = "done"; replay.finished_at = new Date().toISOString(); return; }
+    replay.timer = setTimeout(tick, (1000 * burst) / rate);
+  };
+  tick();
+  return replayStatus();
+}
+function stopReplay() { if (replay.state === "running") { clearTimeout(replay.timer); replay.state = "stopped"; } return replayStatus(); }
+const replayStatus = () => { const { client, timer, ...r } = replay; return { ...r, stream: client ? { events: client.status.events, duplicates: client.status.duplicates, retries: client.status.retries, gaps: client.status.gaps } : null }; };
+
+// ---------- brief + explanation ----------
+let lastBrief = null;
+// which words of the original comment pushed the fast model towards the final topic / sentiment
+function explain(rec) {
+  if (!models) return null;
+  const t = rec.item.text, r = rec.result;
+  return { topic: r.topic, sentiment: r.sentiment, topic_words: wordEvidence(models.topic, t, r.topic), sentiment_words: wordEvidence(models.sentiment, t, r.sentiment) };
+}
 // ---------- views ----------
 const view = (rec) => {
   const r = rec.result, it = rec.item;
@@ -125,7 +179,7 @@ const routes = {
     engine: llmEnabled() ? { mode: "llm", provider: provider(), model: model() } : { mode: "fast" },
     stream: { ...stream.status, missing: stream.status.missing.slice(-5) },
     queue: { waiting: queue.length, running, ...stats, by_priority: queue.reduce((m, r) => ((m[r.result.priority] = (m[r.result.priority] || 0) + 1), m), {}) },
-    batch: batchJob, summary: summary(), eval: latestEval(), alerts: alerts(),
+    batch: batchJob, summary: summary(), eval: latestEval(), alerts: alerts(), replay: replayStatus(),
     actions: all().reduce((m, x) => ((m[x.result.action] = (m[x.result.action] || 0) + 1), m), {}),
   }),
   "GET /api/items": ({ query }) => {
@@ -140,7 +194,7 @@ const routes = {
     list.sort(v === "priority" ? (a, b) => RANK[a.result.priority] - RANK[b.result.priority] || b.result.confidence - a.result.confidence || String(b.item.created_at).localeCompare(String(a.item.created_at)) : (a, b) => String(b.received_at).localeCompare(String(a.received_at)));
     return { total: list.length, items: list.slice(0, limit).map(view) };
   },
-  "GET /api/items/:id": ({ id }) => { const r = results.get(id); if (!r) throw Object.assign(new Error("not found"), { code: 404 }); return { ...view(r), detail: r.result }; },
+  "GET /api/items/:id": ({ id }) => { const r = results.get(id); if (!r) throw Object.assign(new Error("not found"), { code: 404 }); return { ...view(r), detail: r.result, explain: explain(r) }; },
   // analyse one comment now (demo / organiser cases). body: {text} or {message_id} [+ post_id, social_user_id, platform, conversation_history]
   "POST /api/analyze": async ({ body }) => {
     let item;
@@ -149,7 +203,7 @@ const routes = {
     item ||= toItem({ message_id: body.message_id || `DEMO_${Date.now().toString(36)}`, content: body.text, platform: body.platform || "facebook", post_id: body.post_id, social_user_id: body.social_user_id, conversation_history: body.conversation_history, created_at: body.created_at || new Date().toISOString() }, ds);
     const r = await analyze(item, track, { models, spam });
     save({ result: r, item, source: "manual", stage: "final", received_at: new Date().toISOString() });
-    return { ...view(results.get(r.message_id)), detail: r };
+    return { ...view(results.get(r.message_id)), detail: r, explain: explain(results.get(r.message_id)) };
   },
   // run the whole dataset (or N rows) through the queue
   "POST /api/batch": async ({ body }) => {
@@ -169,6 +223,15 @@ const routes = {
   },
   "POST /api/stream/connect": ({ body }) => { stream.connect(body.url || process.env.STREAM_URL || OFFICIAL_URL); return stream.status; },
   "POST /api/stream/disconnect": () => { stream.disconnect(); return stream.status; },
+  "POST /api/replay": ({ body }) => startReplay(body),
+  "POST /api/replay/stop": () => stopReplay(),
+  // situation brief over the last N hours of the data's own clock; numbers from code, wording from the LLM
+  "POST /api/brief": async ({ body }) => {
+    const b = await writeBrief(digest(all(), { hours: Number(body.hours) || 6 }), track);
+    lastBrief = { ...b, created_at: new Date().toISOString() };
+    return lastBrief;
+  },
+  "GET /api/brief": () => lastBrief || {},
   "POST /api/reset": () => { results.clear(); queue.length = 0; fs.writeFileSync(RESULTS, ""); return { ok: true }; },
   "GET /api/trend": ({ query }) => {
     const items = all().map((x) => ({ input: { created_at: x.item.created_at }, analysis: { sentiment: x.result.sentiment, topic: x.result.topic }, decision: { action: x.result.is_spam || x.result.is_off_topic ? "ignore" : "" } }));

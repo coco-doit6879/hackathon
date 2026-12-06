@@ -16,6 +16,12 @@ Thêm vào đó, dùng dữ liệu BTC gửi (`datasets/btc`):
 - **Cảnh báo điểm nóng**: nhiều phàn nàn cùng loại hoặc cùng một phim trong thời gian ngắn, so với mức thường của chính nó; kèm mã lỗi (V502, E103), nền tảng và câu ví dụ.
 - Ghép `Social_Profiles` (tuổi tài khoản, tài khoản chính thức) và `Films` (tên phim, thể loại, gói xem) vào ngữ cảnh cho AI.
 
+Trên dashboard:
+
+- **Bản tin tình hình** (nút ✨ Tóm tắt): AI đọc mọi bình luận trong 3/6/24 giờ qua và viết bản tin cho trưởng nhóm: vấn đề nghiêm trọng nhất, so với khung giờ trước, phim bị phàn nàn, việc cần làm cho từng nhóm. Số liệu do code tính; AI chỉ viết lại. Mỗi ý dẫn `message_id` làm bằng chứng (bấm để mở), id nào AI tự bịa ra đều bị loại. Không có AI thì bản tin được viết bằng mẫu.
+- **Phát lại luồng** (⏩, ×10/30/80 tin mỗi giây): phát lại luồng BTC đã ghi qua đúng đường xử lý của luồng thật (ghi đĩa, chống trùng, đếm gap). Trong 2–3 phút thấy dashboard đầy dần, hàng đợi AI xử lý ca khẩn trước, và cảnh báo Frost & Glow tự bật đúng lúc lịch bị đổi. Kết quả cũ được giữ trong file sao lưu `data/intel/results.<thời điểm>.jsonl`.
+- **Từ quyết định nhãn**: trong câu gốc, nền vàng là các từ đẩy về chủ đề đã chọn, gạch chân là các từ đẩy về cảm xúc (theo mô hình nhanh). Ví dụ *"…thì hiện **V502**, bực ghê"*.
+
 ## Chạy
 
 Cần Node.js 22+ (`npm install` một lần). AI local dùng Ollama với `qwen2.5:7b`; không có AI thì hệ thống vẫn chạy bằng tầng nhanh.
@@ -70,6 +76,8 @@ curl.exe -s localhost:3000/api/analyze -H "content-type: application/json" -d '{
 | `GET /api/state` | Trạng thái luồng, hàng đợi AI, thống kê, cảnh báo, kết quả đánh giá |
 | `POST /api/batch`, `POST /api/upload` | Chạy lô bộ dữ liệu / file CSV, Excel, JSON tải lên |
 | `POST /api/stream/connect`, `/disconnect` | Bật/tắt luồng BTC |
+| `POST /api/brief` | `{hours}` → bản tin tình hình kèm `message_id` dẫn chứng |
+| `POST /api/replay`, `/api/replay/stop` | `{rate, limit?, fresh?}` phát lại luồng đã ghi |
 
 ## Kiến trúc
 
@@ -107,6 +115,7 @@ WebSocket BTC ─► ghi đĩa ngay (raw.jsonl) ─► bỏ trùng event_id ─�
 | `test/m1-normalize-spam.test.js` | teencode, emoji, không dấu, ký tự kéo dài, che PII, câu gốc giữ nguyên; spam wave từ nhiều tài khoản; tin gửi lại không bị tính là spam; mẫu câu |
 | `test/analysis.test.js` | đủ trường đầu ra; chiếm tài khoản → khẩn cấp + chuyển chuyên trách; trừ tiền hai lần; viết tắt không dấu; spam; thiếu ngữ cảnh có/không có lịch sử; bản quyền; ngưỡng Automation_Policy; chạy lại cho cùng kết quả |
 | `test/stream.test.js` | trùng event_id, gửi lại cùng message_id, ghi đĩa trước khi xử lý, sequence gap, khởi động lại không phân tích lại, bản tin điều khiển |
+| `test/brief-explain.test.js` | bản tin chỉ đếm trong khung giờ, bỏ câu demo, mọi `message_id` dẫn chứng đều có thật; từ quyết định nhãn giữ nguyên cách viết gốc |
 | `test/data-grounding.test.js` | múi giờ +07:00; tập giữ riêng không rò rỉ mẫu câu; ghép Films/Social_Profiles; đối chiếu lịch Frost & Glow (POL012); tên phim trong câu khác bài đăng; hỏi tập của phim lẻ; điểm nóng |
 
 ## Cấu trúc
@@ -118,6 +127,7 @@ src/textmodel.js      Naive Bayes + BM25 (tầng nhanh, chọn ví dụ cho AI)
 src/dataset.js        đọc bảng BTC, ghép Films / Social_Profiles, tách tập giữ riêng
 src/knowledge.js      đối chiếu lịch phát
 src/hotspots.js       cảnh báo điểm nóng
+src/brief.js          bản tin tình hình
 src/stream.js         client WebSocket chỉ đọc
 src/batch.js          chạy lô + đánh giá
 public/intel.html     dashboard

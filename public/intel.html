@@ -76,6 +76,11 @@ td.heat { color: #fff; font-weight: 600; text-align: center; }
 .bars .col i { display: block; border-radius: 2px 2px 0 0; }
 .axis { display: flex; gap: 3px; font-size: 10px; color: var(--muted); }
 .axis span { flex: 1; text-align: center; min-width: 6px; overflow: hidden; }
+.bpoint { display: flex; gap: 8px; align-items: baseline; margin: 5px 0; }
+.sev { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; }
+.sev.critical { background: var(--p-urgent); } .sev.warning { background: var(--p-high); } .sev.info { background: #5b8def; }
+.mid { font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--line, #ddd); cursor: pointer; margin-left: 4px; white-space: nowrap; }
+.mid:hover { background: rgba(80, 140, 255, .12); }
 .drop.over { outline: 2px dashed var(--accent); }
 </style>
 </head>
@@ -87,6 +92,8 @@ td.heat { color: #fff; font-weight: 600; text-align: center; }
   <span class="badge" id="queueBadge"></span>
   <span class="spacer"></span>
   <button id="streamBtn">Kết nối luồng</button>
+  <select id="replayRate" title="Tốc độ phát lại (bản tin / giây)"><option value="10">×10/s</option><option value="30" selected>×30/s</option><option value="80">×80/s</option></select>
+  <button id="replayBtn" title="Phát lại luồng BTC đã ghi, nhanh, qua đúng đường xử lý của luồng thật">⏩ Phát lại luồng</button>
   <button id="batchBtn" title="Phân tích toàn bộ Social_Messages trong bộ dữ liệu">▶ Chạy lô dữ liệu</button>
   <button id="uploadBtn">📄 Tải file</button><input type="file" id="file" accept=".csv,.xlsx,.json" hidden>
   <a href="/api/export.csv"><button>⬇ Xuất CSV</button></a>
@@ -94,6 +101,16 @@ td.heat { color: #fff; font-weight: 600; text-align: center; }
 
 <div class="wrap">
   <section id="alerts"></section>
+  <section class="card" id="briefCard" style="margin-bottom:10px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <h2 style="margin:0">Bản tin tình hình</h2>
+      <span class="muted" id="briefMeta" style="font-size:12px"></span>
+      <span class="spacer" style="flex:1"></span>
+      <select id="briefHours"><option value="3">3 giờ qua</option><option value="6" selected>6 giờ qua</option><option value="24">24 giờ qua</option></select>
+      <button id="briefBtn">✨ Tóm tắt</button>
+    </div>
+    <div id="brief" class="muted" style="font-size:13px;margin-top:6px">AI đọc toàn bộ bình luận trong khoảng thời gian đã chọn và viết bản tin cho trưởng nhóm; mọi ý đều dẫn message_id làm bằng chứng.</div>
+  </section>
   <section class="kpis" id="kpis"></section>
 
   <section class="grid2">
@@ -152,6 +169,22 @@ let state = null, viewName = "priority", selected = null, topicLabel = {};
 
 const confBar = (c) => `<span class="conf" title="Độ tin cậy ${c}"><i style="width:${Math.round(c * 100)}%"></i></span> ${Math.round(c * 100)}%`;
 
+// word evidence from the fast model: yellow background = pushes towards the topic, underline = towards the sentiment
+const SENT_COLOR = { negative: "#d64545", positive: "#2e9d5b", neutral: "#8a8f98", mixed: "#c98a1b" };
+function highlight(x) {
+  const sw = x.sentiment_words || [];
+  // relative to the strongest word of this comment, so only the words that really decide stand out
+  const tmax = Math.max(0, ...(x.topic_words || []).map((w) => w.w)), smax = Math.max(0, ...sw.map((w) => w.w));
+  const words = (x.topic_words || []).map((w, i) => {
+    if (!w.text.trim()) return esc(w.text);
+    const tw = Math.max(0, w.w), s = Math.max(0, sw[i]?.w || 0);
+    const bg = tw > 0.5 && tw >= 0.6 * tmax ? `background:rgba(255,196,0,${(0.25 + 0.5 * (tw / tmax)).toFixed(2)});` : "";
+    const ul = s > 0.5 && s >= 0.6 * smax && x.sentiment !== "neutral" ? `text-decoration:underline ${SENT_COLOR[x.sentiment] || "#888"} 3px;text-underline-offset:3px;` : "";
+    return bg || ul ? `<span style="${bg}${ul}border-radius:3px" title="chủ đề ${x.topic}: ${w.w > 0 ? "+" : ""}${w.w} · cảm xúc ${x.sentiment}: ${sw[i]?.w ?? 0}">${esc(w.text)}</span>` : esc(w.text);
+  }).join("");
+  return `${words}<div class="muted" style="font-size:11px;margin-top:4px">nền vàng: từ quyết định chủ đề · gạch chân: từ quyết định cảm xúc (mô hình nhanh)</div>`;
+}
+
 function card(r, full = true) {
   return `<div class="chips">
       <span class="badge pbadge p-${r.priority}">${PRIO[r.priority]}</span>
@@ -161,7 +194,7 @@ function card(r, full = true) {
       ${r.is_ambiguous ? '<span class="badge amb">⚠ Mơ hồ</span>' : ""}
       <span class="badge">Tin cậy ${confBar(r.confidence)}</span>
     </div>
-    <div class="cmp"><div><small>Câu gốc</small>${esc(r.original)}</div><div><small>Đã chuẩn hoá</small>${esc(r.normalized)}</div></div>
+    <div class="cmp"><div><small>Câu gốc</small>${r.explain ? highlight(r.explain) : esc(r.original)}</div><div><small>Đã chuẩn hoá</small>${esc(r.normalized)}</div></div>
     ${r.normalization_changes?.length ? `<div class="muted" style="font-size:12px">Đã sửa: ${r.normalization_changes.map(esc).join(" · ")}</div>` : ""}
     ${r.action ? `<div style="margin-top:6px"><span class="lbl">Xử lý (Automation_Policy ${esc(r.action_rule)})</span><b>${esc(ACTION[r.action] || r.action)}</b> · ${esc(r.action_reason)}</div>` : ""}
     ${r.film_context ? `<div style="margin-top:6px"><span class="lbl">Phim (catalog BTC)</span>${esc(r.film_context)}</div>` : ""}
@@ -190,6 +223,12 @@ async function refresh() {
   const on = st.state === "connected";
   $("#streamBadge").innerHTML = `<span class="dot ${on ? "on" : st.state === "reconnecting" ? "warn" : ""}"></span>Luồng: ${on ? (st.events ? `${st.events} bản tin` : "đã kết nối, chờ BTC phát") : st.state}${st.gaps ? ` · thiếu ${st.gaps}` : ""}${st.retries ? ` · gửi lại ${st.retries}` : ""}`;
   $("#streamBtn").textContent = on || st.state === "connecting" || st.state === "reconnecting" ? "Ngắt luồng" : "Kết nối luồng";
+  const rp = state.replay || {};
+  if (rp.state === "running" || rp.state === "done") {
+    const s2 = rp.stream || {};
+    $("#streamBadge").innerHTML = `<span class="dot ${rp.state === "running" ? "on" : ""}"></span>Phát lại ×${rp.rate}/s: ${rp.sent}/${rp.total}${s2.duplicates ? ` · trùng ${s2.duplicates}` : ""}${s2.retries ? ` · gửi lại ${s2.retries}` : ""}${s2.gaps ? ` · thiếu ${s2.gaps}` : ""}${rp.state === "done" ? " · xong" : ""}`;
+  }
+  $("#replayBtn").textContent = rp.state === "running" ? "⏹ Dừng phát lại" : "⏩ Phát lại luồng";
   const q = state.queue;
   $("#queueBadge").textContent = state.engine.mode === "llm" ? `AI đang xử lý: ${q.running} · chờ ${q.waiting}${q.by_priority.urgent ? ` (${q.by_priority.urgent} khẩn)` : ""}` : `${q.fast} câu đã phân tích`;
   const s = state.summary;
@@ -284,6 +323,33 @@ $("#tabs").onclick = (e) => { const v = e.target.dataset.v; if (!v) return; view
 let qt; $("#q").oninput = () => { clearTimeout(qt); qt = setTimeout(loadList, 250); };
 $("#list").onclick = (e) => { if (e.target.id === "clearTopic") { e.preventDefault(); topicFilter = null; loadList(); return; } const m = e.target.closest(".msg"); if (m) showDetail(m.dataset.id); };
 $("#matrix").onclick = (e) => { const tr = e.target.closest("tr[data-topic]"); if (tr) { topicFilter = tr.dataset.topic; viewName = "all"; document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === "all")); loadList(); } };
+// ---- situation brief ----
+function renderBrief(b) {
+  if (!b?.headline) return;
+  const ids = (list) => (list || []).map((id) => `<span class="mid" data-id="${esc(id)}">${esc(id)}</span>`).join("");
+  const w = b.digest?.window;
+  $("#briefMeta").textContent = `${b.engine === "llm" ? "AI viết" : "tự động (chưa bật AI)"}${w ? ` · dữ liệu ${new Date(w.since).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} → ${new Date(w.until).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}` : ""}`;
+  $("#brief").classList.remove("muted");
+  $("#brief").innerHTML = `<div style="font-size:15px;font-weight:600;margin:4px 0 8px">${esc(b.headline)}</div>
+    ${b.points.map((p) => `<div class="bpoint"><span class="sev ${p.severity}"></span><div>${esc(p.text)} ${ids(p.message_ids)}</div></div>`).join("")}
+    ${b.actions.length ? `<div class="lbl" style="margin-top:8px">Việc cần làm</div>${b.actions.map((a) => `<div class="bpoint"><b style="min-width:80px">${esc(a.owner)}</b><div>${esc(a.text)} ${ids(a.message_ids)}</div></div>`).join("")}` : ""}`;
+}
+$("#briefBtn").onclick = async (e) => {
+  e.target.disabled = true; const t = e.target.textContent; e.target.textContent = "⏳ AI đang đọc…";
+  try { renderBrief(await api("/api/brief", { hours: Number($("#briefHours").value) })); } catch (err) { alert(err.message); }
+  e.target.disabled = false; e.target.textContent = t;
+};
+$("#brief").onclick = (e) => { const m = e.target.closest(".mid"); if (m) showDetail(m.dataset.id); };
+api("/api/brief").then(renderBrief).catch(() => {});
+
+// ---- fast replay of the recorded organiser stream ----
+$("#replayBtn").onclick = async () => {
+  if (state?.replay?.state === "running") { await api("/api/replay/stop", {}); return refresh(); }
+  if (!confirm("Phát lại luồng BTC đã ghi từ đầu?\n\nDashboard sẽ bắt đầu lại từ 0 (kết quả hiện tại được giữ trong file sao lưu) và luồng live sẽ tạm ngắt. Recorder vẫn ghi luồng thật song song.")) return;
+  try { await api("/api/replay", { rate: Number($("#replayRate").value) }); } catch (err) { alert(err.message); }
+  refresh(); loadList();
+};
+
 $("#streamBtn").onclick = async () => { const on = state?.stream.state !== "stopped" && state?.stream.state !== "idle"; await api(on ? "/api/stream/disconnect" : "/api/stream/connect", {}); refresh(); };
 $("#batchBtn").onclick = async (e) => { e.target.disabled = true; try { const j = await api("/api/batch", {}); e.target.textContent = `▶ Đã đưa ${j.total} câu vào hàng đợi`; } catch (err) { alert(err.message); } e.target.disabled = false; refresh(); loadList(); };
 $("#uploadBtn").onclick = () => $("#file").click();

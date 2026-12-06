@@ -24,6 +24,20 @@ export class NaiveBayes {
     }
     return this;
   }
+  /**
+   * How much each token pushes the text towards `label`: log P(t|label) - mean over the other classes of log P(t|other).
+   * Positive = evidence for the label. Returns Map token -> weight (known tokens only).
+   */
+  explain(text, label) {
+    const c = this.classes.get(label);
+    if (!c || this.classes.size < 2) return new Map();
+    const V = this.vocab.size;
+    const lp = (k, t) => Math.log(((k.counts.get(t) || 0) + this.alpha) / (k.total + this.alpha * V));
+    const others = [...this.classes].filter(([l]) => l !== label).map(([, k]) => k);
+    const out = new Map();
+    for (const t of new Set(tokens(text))) if (this.vocab.has(t)) out.set(t, lp(c, t) - others.reduce((s, k) => s + lp(k, t), 0) / others.length);
+    return out;
+  }
   /** -> [{label, p}] sorted desc; probabilities from a tempered softmax (NB log-odds are overconfident) */
   predict(text, temperature = 3) {
     if (!this.n) return [];
@@ -78,4 +92,24 @@ export function trainModels(labeled) {
     priority: new NaiveBayes().fit(labeled, text, (r) => r.expected?.priority),
     neighbors: new Neighbors(labeled, text),
   };
+}
+
+/**
+ * Word-level evidence for the dashboard: split the original comment into display words and give each one the
+ * weight of its tokens for `label` (unigrams in full, bigrams shared between their two words, emoji as is).
+ * -> [{ text, w }] where text keeps the original spelling and spacing; w = 0 for words with no evidence.
+ */
+export function wordEvidence(model, text, label) {
+  const weights = model.explain(text, label);
+  const parts = String(text).split(/(\s+)/);
+  const words = parts.map((p) => (/^\s+$/.test(p) || !p ? null : tokens(p).filter((t) => !t.includes("_"))));
+  const w = parts.map((p, i) => (words[i] ? words[i].reduce((s, t) => s + (weights.get(t) || 0), 0) : 0));
+  // bigram "a_b" across two consecutive display words
+  const idx = words.map((ws, i) => (ws && ws.length ? i : -1)).filter((i) => i >= 0);
+  for (let k = 0; k < idx.length - 1; k++) {
+    const a = words[idx[k]].at(-1), b = words[idx[k + 1]][0];
+    const bw = weights.get(`${a}_${b}`);
+    if (bw) { w[idx[k]] += bw / 2; w[idx[k + 1]] += bw / 2; }
+  }
+  return parts.map((p, i) => ({ text: p, w: Number(w[i].toFixed(2)) })).filter((x) => x.text !== "");
 }
