@@ -32,14 +32,23 @@ function findTable(dir, name) {
   return files.map((f) => path.join(dir, f)).find((f) => key(path.basename(f, path.extname(f))).includes(want)) || null;
 }
 
+// "2026-10-01 01:14:30" (no zone) is Vietnam local time
+export function parseTime(v) {
+  if (v === undefined || v === null || v === "") return undefined;
+  if (v instanceof Date) return v.toISOString();
+  const s = String(v).trim();
+  const d = /^d{4}-d{2}-d{2}[ T]d{2}:d{2}(:d{2})?$/.test(s) ? new Date(s.replace(" ", "T") + "+07:00") : new Date(s);
+  return isNaN(d) ? undefined : d.toISOString();
+}
+
 const first = (o, names) => { for (const n of names) if (o[n] !== undefined && o[n] !== "") return o[n]; return undefined; };
 const bool = (v) => v === true || /^(true|1|yes|có|co|x)$/i.test(String(v ?? "").trim());
 
 const F = {
   id: ["message_id", "msg_id", "comment_id", "id", "business_event_id"],
-  text: ["message_text", "text", "content", "message", "comment", "body", "noi_dung", "binh_luan"],
+  text: ["content", "message_text", "text", "message", "comment", "body", "noi_dung", "binh_luan"],
   post: ["post_id", "postid", "bai_viet_id"],
-  author: ["profile_id", "user_id", "author_id", "account_id", "sender_id"],
+  author: ["social_user_id", "profile_id", "user_id", "author_id", "account_id", "sender_id"],
   time: ["created_at", "event_time", "timestamp", "time", "created_time", "thoi_gian"],
   platform: ["platform", "source", "channel", "kenh", "nen_tang"],
   parent: ["parent_message_id", "parent_id", "reply_to", "thread_id"],
@@ -62,11 +71,15 @@ export function toItem(m, ctx = {}) {
     text: String(first(m, F.text) ?? ""),
     author: prof?.display_name || prof?.name || String(first(m, F.author) ?? ""),
     platform: String(first(m, F.platform) || post?.platform || "facebook").toLowerCase(),
-    created_at: first(m, F.time) ? new Date(first(m, F.time)).toISOString() : undefined,
+    created_at: parseTime(first(m, F.time)),
     post_id: first(m, F.post),
     post_context: post ? String(first(post, ["content", "post_content", "text", "caption", "title", "noi_dung"]) ?? "") : "",
     parent_message_id: first(m, F.parent) || undefined,
-    like_count: Number(first(m, ["like_count", "likes", "reactions", "reaction_count"]) || 0),
+    like_count: Number(first(m, ["likes_count", "like_count", "likes", "reactions", "reaction_count"]) || 0),
+    film_id: first(m, ["film_id", "movie_id", "content_id"]) || undefined,
+    message_type: first(m, ["message_type", "type"]) || undefined,
+    conversation_history: first(m, ["conversation_history", "history", "context"]) || undefined,
+    is_replay: bool(m.is_replay),
     is_retry: bool(m.is_retry),
     profile: prof ? {
       id: String(first(prof, F.author) ?? ""),
@@ -75,6 +88,8 @@ export function toItem(m, ctx = {}) {
       verified: bool(first(prof, ["is_verified", "verified"])),
       plan: first(prof, ["subscription_plan", "plan", "goi"]) || "",
       account_age_days: Number(first(prof, ["account_age_days", "age_days"]) || 0) || undefined,
+      message_count: Number(first(prof, ["message_count"]) || 0) || undefined,
+      max_repeat: Number(first(prof, ["max_repeat"]) || 0) || undefined,
     } : undefined,
     expected: lab ? {
       topic: first(lab, F.topic), sentiment: first(lab, F.sentiment) && String(first(lab, F.sentiment)).toLowerCase(),

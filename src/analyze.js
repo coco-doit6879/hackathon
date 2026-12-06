@@ -71,6 +71,7 @@ function spamSignals(item, norm, dup) {
   if (norm.pre.urls.length) reasons.push("có đường link");
   if (dup?.duplicate) reasons.push(dup.same_author_repeat ? "cùng tài khoản đăng lặp" : `cùng nội dung từ ${dup.authors} tài khoản trong 60 phút`);
   const p = item.profile;
+  if (p?.max_repeat >= 3) reasons.push(`tài khoản này đăng lặp một nội dung ${p.max_repeat} lần`);
   if (p && (p.account_type === "bot" || (p.followers < 50 && (p.account_age_days ?? 999) < 30))) reasons.push("tài khoản mới, gần như không có người theo dõi");
   // a duplicate on its own is not spam (several real users can say "không xem được"): needs a second signal
   const strong = reasons.includes("mẫu quảng cáo / lừa đảo") || (reasons.length >= 2 && !(reasons.length === 2 && reasons.includes("có đường link") && !dup?.duplicate && !p));
@@ -143,7 +144,7 @@ export async function analyze(item, track, ctx = {}) {
   const spamTopics = track.spam_topics || ["spam", "off_topic"];
 
   // spam: rules OR model; never let a real complaint be swallowed by one weak signal
-  const is_spam = spam.is_spam || (llm ? llm.is_spam && !["negative", "mixed"].includes(llm.sentiment) : spamTopics.includes(topic) && (nb?.topic[0]?.p ?? 0) > 0.6);
+  const is_spam = spam.is_spam || (llm ? llm.is_spam && llm.topic === "spam" : topic === "spam" && (nb?.topic[0]?.p ?? 0) > 0.6);
   const is_off_topic = llm?.is_off_topic || topic === "off_topic";
   if (is_spam && !spamTopics.includes(topic)) topic = is_off_topic ? "off_topic" : "spam";
   if (spamTopics.includes(topic)) { sentiment = llm?.sentiment && topic === "off_topic" ? llm.sentiment : "neutral"; }
@@ -166,7 +167,12 @@ export async function analyze(item, track, ctx = {}) {
   const pNB = (list, label) => list?.find((x) => x.label === label)?.p ?? 0;
   const agreeTopic = nb ? nbTopic === topic : null, agreeSent = nb ? nbSent === sentiment : null;
   let confidence;
-  if (llm && nb) confidence = 0.45 * Math.min(1, llm.confidence) + 0.3 * pNB(nb.topic, topic) + 0.25 * pNB(nb.sentiment, sentiment);
+  // the LLM is the main signal; the fast tier confirms (small bonus) or casts doubt (penalty scaled by how sure it is)
+  if (llm && nb) {
+    const c = Math.min(1, llm.confidence);
+    confidence = agreeTopic ? c + (1 - c) * 0.5 * pNB(nb.topic, topic) : c * (1 - 0.35 * (nb.topic[0]?.p ?? 0));
+    if (agreeSent === false && (nb.sentiment[0]?.p ?? 0) > 0.7) confidence *= 0.9;
+  }
   else if (llm) confidence = Math.min(1, llm.confidence) * 0.9;
   else if (nb) confidence = 0.6 * (nb.topic[0]?.p ?? 0) + 0.4 * (nb.sentiment[0]?.p ?? 0);
   else confidence = 0.3;
@@ -178,7 +184,8 @@ export async function analyze(item, track, ctx = {}) {
   if (llm?.is_ambiguous) amb.push(llm.ambiguity_reason || "AI đánh giá là mơ hồ");
   if (!is_spam && norm.words <= 3 && !crisis.length) amb.push("quá ngắn, thiếu ngữ cảnh");
   if (llm?.is_sarcastic) amb.push("có dấu hiệu mỉa mai");
-  if (nb && llm && agreeTopic === false && !is_spam) amb.push(`hai tầng phân loại khác nhau (AI: ${topic}, mô hình nhanh: ${nbTopic})`);
+  // disagreement only matters when the fast tier is itself confident
+  if (nb && llm && agreeTopic === false && !is_spam && (nb.topic[0]?.p ?? 0) >= 0.6) amb.push(`hai tầng phân loại khác nhau (AI: ${topic}, mô hình nhanh: ${nbTopic})`);
   if (!is_spam && confidence < 0.5) amb.push(`độ tin cậy thấp (${confidence})`);
   if (llm?.secondary_topic && llm.secondary_topic !== "none" && llm.secondary_topic !== topic && !amb.length && confidence < 0.7) amb.push(`có thể thuộc cả chủ đề ${llm.secondary_topic}`);
 

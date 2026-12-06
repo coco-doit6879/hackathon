@@ -1,31 +1,35 @@
 {
   "name": "Bảng 1 · Social Intelligence (LumaPlay)",
   "aliases": ["social", "intelligence", "bang1", "bảng 1", "track_1", "lumaplay", "si"],
-  "description": "Phân tích bình luận Facebook / YouTube / TikTok: chuẩn hoá, lọc spam, chủ đề, cảm xúc, mức ưu tiên, độ tin cậy, ca mơ hồ.",
+  "description": "Phân tích bình luận Facebook / YouTube / TikTok của LumaPlay: chuẩn hoá, lọc spam, chủ đề, cảm xúc, mức ưu tiên, độ tin cậy, ca mơ hồ.",
   "mode": "analysis",
-  "dataset": "datasets/synthetic",
+  "dataset": "datasets/official",
   "brand": { "name": "LumaPlay", "voice": "Thân thiện, rõ ràng.", "pronoun": "bạn", "self": "LumaPlay", "signature": "— LumaPlay" },
   "topics": [
-    { "id": "subscription_billing", "label": "Gói cước & thanh toán", "description": "giá gói, gia hạn, huỷ gói, trừ tiền, thanh toán, hoá đơn", "keywords": ["gói", "giá", "trừ tiền", "thanh toán", "gia hạn", "huỷ", "hủy", "nạp tiền", "hoá đơn", "momo", "thẻ", "premium", "basic", "family", "đắt"] },
-    { "id": "playback_quality", "label": "Chất lượng phát / xem", "description": "giật lag, không phát được, đứng hình, phụ đề lệch, mất tiếng, chất lượng hình, sập", "keywords": ["lag", "giật", "load", "quay vòng", "đứng hình", "phụ đề", "mất tiếng", "4k", "hình", "sập", "màn hình đen", "e-205", "không xem được"] },
-    { "id": "app_account", "label": "Ứng dụng & tài khoản", "description": "app văng, cập nhật, đăng nhập, OTP, bị hack, thiết bị, giao diện app", "keywords": ["app", "cập nhật", "update", "văng", "đăng nhập", "đăng xuất", "otp", "mật khẩu", "hack", "tài khoản", "thiết bị", "giao diện", "tải phim", "offline"] },
-    { "id": "content", "label": "Nội dung phim / chương trình", "description": "phim, tập mới, trailer, diễn viên, lồng tiếng, lịch chiếu, bản quyền, kiểm duyệt độ tuổi", "keywords": ["phim", "tập", "trailer", "diễn viên", "lồng tiếng", "chiếu", "bản quyền", "kết phim", "cắt cảnh", "top 10"] },
-    { "id": "promotion", "label": "Khuyến mãi & minigame", "description": "mã giảm giá, ưu đãi, minigame, trao giải, quà tặng", "keywords": ["mã", "khuyến mãi", "giảm", "minigame", "trúng", "giải", "ưu đãi", "tặng", "luma50", "chốt"] },
-    { "id": "customer_service", "label": "Chăm sóc khách hàng", "description": "phản hồi chậm, thái độ nhân viên, hotline, khiếu nại, khen hỗ trợ", "keywords": ["không ai trả lời", "hotline", "tổng đài", "nhân viên", "thái độ", "hỗ trợ", "khiếu nại", "inbox", "chăm sóc"] },
-    { "id": "general_feedback", "label": "Góp ý / cảm nhận chung", "description": "khen chê chung về LumaPlay, đề xuất tính năng, quảng cáo trong app", "keywords": ["ủng hộ", "nên thêm", "ước gì", "quảng cáo", "chúc mừng", "dịch vụ", "đổi app"], "fallback": true },
-    { "id": "spam", "label": "Spam / quảng cáo rác", "description": "quảng cáo, link lạ, kiếm tiền, cá cược, bán tài khoản, nội dung lặp từ tài khoản ảo", "keywords": ["kiếm tiền", "click link", "nhà cái", "vay tiền", "tăng follow", "bán tài khoản"] },
-    { "id": "off_topic", "label": "Không liên quan", "description": "nội dung không liên quan đến LumaPlay hay bài đăng", "keywords": ["bán điện thoại", "đi đà lạt", "trời mưa", "tìm người yêu"] }
+    { "id": "billing_refund", "label": "Thanh toán & hoàn tiền", "description": "bị trừ tiền (hai lần, chưa kích hoạt gói), hoàn tiền / hoàn phí, mua nhầm gói, tắt tự gia hạn", "keywords": ["trừ tiền", "hoàn tiền", "hoàn phí", "gia hạn", "thanh toán hai lần", "mua nhầm", "kích hoạt"] },
+    { "id": "plan_pricing", "label": "Gói cước & giá", "description": "giá gói FREE / CINE / PLUS / PREMIUM, gói nào xem được phim nào, nâng gói, phương thức thanh toán", "keywords": ["gói", "giá", "phí tháng", "nâng", "cine", "plus", "premium", "free", "ví điện tử"] },
+    { "id": "promotion", "label": "Khuyến mãi & mã giảm giá", "description": "mã THU20, mã giảm giá, mã báo hết hạn hoặc không áp dụng", "keywords": ["mã", "thu20", "giảm giá", "khuyến mãi", "hết hạn"] },
+    { "id": "playback_error", "label": "Lỗi phát / kỹ thuật", "description": "lỗi V502, E103, lag, đứng hình, xoay vòng, tập mới không mở được, không thấy nút phát; cả tin báo đã hết lỗi", "keywords": ["v502", "e103", "lag", "đứng", "xoay vòng", "không mở được", "nút phát", "lỗi"] },
+    { "id": "account_security", "label": "Bảo mật tài khoản", "description": "bị đổi mật khẩu, thiết bị / người lạ đăng nhập, lỡ lộ OTP", "keywords": ["mật khẩu", "đăng nhập", "thiết bị lạ", "otp", "người lạ"] },
+    { "id": "schedule_release", "label": "Lịch phát & tập mới", "description": "lịch phát tập, khi nào có tập / phần mới, lịch thay đổi, thông tin lịch sai", "keywords": ["lịch", "tập", "khi nào", "phần 2", "thứ mấy", "mở xem"] },
+    { "id": "content_request", "label": "Thông tin & yêu cầu nội dung", "description": "phụ đề, thời lượng phim, thể loại, đề xuất thêm phim", "keywords": ["phụ đề", "dài bao lâu", "bao nhiêu phút", "thể loại", "thêm phim"] },
+    { "id": "content_feedback", "label": "Cảm nhận về phim", "description": "khen chê phim, nhạc phim, diễn viên, cái kết, giả thuyết về nhân vật", "keywords": ["hay", "nhạc phim", "diễn viên", "đoạn kết", "5 sao", "ánh sáng", "plot twist"] },
+    { "id": "spoiler", "label": "Tiết lộ nội dung (spoiler)", "description": "phàn nàn bị lộ kết thúc, nhắc mọi người đừng spoil", "keywords": ["spoil", "lộ kết thúc", "đoạn cuối"] },
+    { "id": "customer_service", "label": "Chăm sóc khách hàng", "description": "hỗ trợ phản hồi chậm, liên hệ nhiều lần chưa được giải quyết, không ai trả lời", "keywords": ["phản hồi", "hỗ trợ", "liên hệ", "không ai trả lời", "thất vọng"] },
+    { "id": "copyright", "label": "Bản quyền & quyền chiếu", "description": "vi phạm bản quyền, xin quyền chiếu, bộ phận xử lý bản quyền", "keywords": ["bản quyền", "quyền chiếu"] },
+    { "id": "spam", "label": "Spam / quảng cáo rác", "description": "nhận quà, click link, việc nhẹ lương cao, nội dung lặp quảng cáo", "keywords": ["nhận quà", "click", "việc nhẹ lương cao", "inbox ngay"] },
+    { "id": "off_topic", "label": "Không liên quan / tán gẫu", "description": "chào hỏi, thời tiết, ăn uống, điểm danh, không liên quan LumaPlay", "keywords": ["chào cả nhà", "mưa", "ăn trưa", "điểm danh"], "fallback": true }
   ],
   "spam_topics": ["spam", "off_topic"],
   "priority_levels": ["urgent", "high", "medium", "low"],
   "priority_rules": {
-    "urgent": "đe doạ pháp lý / báo chí, tài khoản bị chiếm, lộ dữ liệu, sập diện rộng, trừ tiền sai kèm doạ kiện",
-    "high": "mất tiền / trừ tiền sai, tiền nạp chưa kích hoạt, không được hỗ trợ nhiều ngày, gián đoạn lúc trực tiếp, cáo buộc gian lận, nội dung không phù hợp trẻ em",
-    "medium": "lỗi kỹ thuật của một người, phàn nàn dịch vụ, khuyến mãi không áp dụng được",
-    "low": "câu hỏi, khen, góp ý, hóng phim, spam, không liên quan"
+    "urgent": "tài khoản bị chiếm / đổi mật khẩu / thiết bị lạ đăng nhập / lộ OTP; bị trừ tiền hai lần",
+    "high": "đã trừ tiền nhưng chưa kích hoạt gói; đã mua gói vẫn bị chặn (E103); liên hệ hỗ trợ nhiều lần chưa được giải quyết",
+    "medium": "lỗi phát (V502, lag, không mở được tập), mã khuyến mãi không dùng được, yêu cầu hoàn tiền, spoiler, thông tin lịch sai, bản quyền",
+    "low": "câu hỏi giá / gói / lịch / phụ đề, khen chê phim, đã tự xử lý xong, tán gẫu, spam"
   },
   "escalation": {
-    "keywords": ["kiện", "luật sư", "báo chí", "lên báo", "đăng lên báo", "công an", "lộ thông tin", "bị hack", "người lạ đăng nhập", "sập", "báo ngân hàng", "tẩy chay"],
+    "keywords": ["đổi mật khẩu của mình", "thiết bị lạ", "người lạ đăng nhập", "otp", "trừ tiền hai lần", "thanh toán hai lần", "bị hack", "dùng mật khẩu của tôi"],
     "topics": []
   }
 }
