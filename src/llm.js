@@ -7,7 +7,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 
-const DEFAULT_MODEL = { anthropic: "claude-opus-5-5", ollama: "qwen2.5:7b" };
+const DEFAULT_MODEL = { anthropic: "claude-opus-5-5", ollama: "qwen2.5:3b" };
 
 export function provider() {
   if (process.env.LLM_MODE === "mock") return "mock";
@@ -46,13 +46,13 @@ async function ollamaStructured({ system, user, schema, maxTokens }) {
   const res = await fetch(`${ollamaUrl()}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    signal: AbortSignal.timeout(Number(process.env.OLLAMA_TIMEOUT_MS) || 120_000),
+    signal: AbortSignal.timeout(Number(process.env.OLLAMA_TIMEOUT_MS) || 60_000),
     body: JSON.stringify({
       model: model(),
       stream: false,
       format: jsonSchema,
       keep_alive: "30m",
-      options: { temperature: 0.2, num_ctx: 8192, num_predict: Math.min(maxTokens, 2048) },
+      options: { temperature: 0.1, num_ctx: Number(process.env.OLLAMA_NUM_CTX) || 4096, num_predict: Math.min(maxTokens, 1024) },
       messages: [
         { role: "system", content: `${system}\n\nRespond with JSON only, matching the given schema.` },
         { role: "user", content: user },

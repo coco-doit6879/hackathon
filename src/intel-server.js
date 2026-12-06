@@ -8,7 +8,8 @@ import path from "node:path";
 import { ROOT, loadTrack } from "./config.js";
 import { loadDataset, toItem, readTable } from "./dataset.js";
 import { trainModels } from "./textmodel.js";
-import { analyze, SpamTracker } from "./analyze.js";
+import { analyze, analyzeBatch, SpamTracker } from "./analyze.js";
+import { VectorStore } from "./vector.js";
 import { StreamClient, OFFICIAL_URL } from "./stream.js";
 import { sentimentTrend } from "./trend.js";
 import { detectHotspots } from "./hotspots.js";
@@ -19,7 +20,8 @@ import { llmEnabled, model, provider, llmStatus } from "./llm.js";
 const PORT = Number(process.env.PORT || 3000);
 const track = loadTrack(process.env.TRACK && !/^[123]$/.test(process.env.TRACK) ? process.env.TRACK : "social");
 const DATA = process.env.DATA_DIR || track.dataset;
-const CONC = Number(process.env.LLM_CONCURRENCY || 2);
+const CONC = Number(process.env.LLM_CONCURRENCY || 1);
+const BATCH_SIZE = Math.max(1, Math.min(10, Number(process.env.LLM_BATCH_SIZE || 5)));
 const STORE = path.resolve(ROOT, process.env.INTEL_DIR || "data/intel");
 fs.mkdirSync(STORE, { recursive: true });
 const RESULTS = path.join(STORE, "results.jsonl");
@@ -28,11 +30,19 @@ const RESULTS = path.join(STORE, "results.jsonl");
 let ds = { items: [], posts: new Map(), profiles: new Map(), labels: new Map(), files: {} };
 let models = null;
 let spam = new SpamTracker();
+const vectors = new VectorStore({
+  indexFile: path.join(STORE, "vector-index.json"),
+  cacheFile: path.join(STORE, "vector-cache.jsonl"),
+});
 async function loadData() {
   try { ds = await loadDataset(DATA); } catch (e) { console.warn(`dataset: ${e.message}`); }
   const labeled = [...new Map(ds.items.filter((i) => i.expected?.topic).map((i) => [i.message_id, i])).values()];
   models = labeled.length ? trainModels(labeled) : null;
   console.log(`dataset ${DATA}: ${ds.items.length} messages · ${labeled.length} labeled → fast tier ${models ? "trained" : "OFF"}`);
+  // Warm up local MiniLM vector store in background so server starts immediately
+  vectors.init(labeled).then((ok) => {
+    if (ok) console.log(`[vector] ready: ${vectors.size} embeddings (MiniLM-L12-v2)`);
+  }).catch((e) => console.warn(`[vector] init error: ${e.message}`));
 }
 
 // ---------- results store ----------
@@ -52,20 +62,22 @@ class LlmCache extends Map {
   set(k, p) { super.set(k, p); p.then((v) => fs.appendFileSync(this.file, JSON.stringify({ k, v }) + "\n"), () => {}); return this; }
 }
 const llmCache = new LlmCache(path.join(STORE, "llm-cache.jsonl"));
-const stats = { received: 0, fast: 0, llm: 0, llm_cached: 0, rules: 0, memory: 0, fast_sure: 0, llm_errors: 0, started_at: new Date().toISOString() };
+const stats = { received: 0, fast: 0, llm: 0, llm_cached: 0, rules: 0, vector: 0, memory: 0, fast_sure: 0, llm_errors: 0, started_at: new Date().toISOString() };
 
 async function ingest(item, source, meta = {}) {
   if (!item?.message_id || !item.text) return null;
   const prev = results.get(item.message_id);
-  if (prev) return prev; // idempotent on message_id
+  if (prev) return prev; // Step 1: idempotent on message_id
   stats.received++;
   spam.check(item);
-  const fast = await analyze(item, track, { models, spam, useLLM: false });
+  const fast = await analyze(item, track, { models, spam, vectors, useLLM: false });
   stats.fast++;
-  // the model is only asked when it adds something: rules (clear spam, chit-chat, pointer without a thread), the memory of
-  // labelled comments and a very sure fast tier settle the rest at once (fast.llm_skipped says which)
+  // Step 3/4 gate: only hard cases (~15%) enter the qwen2.5:3b micro-batch queue
   const needsModel = llmEnabled() && !fast.llm_skipped;
-  if (fast.llm_skipped) stats[fast.engine === "memory" ? "memory" : fast.rule_final ? "rules" : "fast_sure"]++;
+  if (fast.llm_skipped) {
+    const bucket = fast.engine === "vector" ? "vector" : fast.engine === "memory" ? "memory" : fast.rule_final ? "rules" : "fast_sure";
+    stats[bucket]++;
+  }
   const rec = { result: fast, item, source, stage: needsModel ? "queued" : "final", received_at: new Date().toISOString(), meta };
   save(rec);
   if (needsModel) { queue.push(rec); queue.sort(byUrgency); pump(); }
@@ -79,11 +91,19 @@ const byUrgency = (a, b) => LANE[a.result.priority] - LANE[b.result.priority] ||
 
 function pump() {
   while (running < CONC && queue.length) {
-    const rec = queue.shift(); running++;
-    analyze(rec.item, track, { models, spam, llmCache }).then((r) => {
-      if (r.engine === "llm+fast") { stats.llm++; if (r.llm_cached) stats.llm_cached++; } else if (!r.llm_skipped) stats.llm_errors++;
-      save({ ...rec, result: r, stage: "final", analysed_at: new Date().toISOString() });
-    }).catch((e) => { stats.llm_errors++; console.error(e.message); }).finally(() => { running--; pump(); });
+    // Step 4: micro-batch 5-10 hard cases into a single qwen2.5:3b call
+    const batch = queue.splice(0, BATCH_SIZE);
+    running++;
+    analyzeBatch(batch.map((r) => r.item), track, { models, spam, llmCache, vectors }).then((outs) => {
+      for (let i = 0; i < batch.length; i++) {
+        const rec = batch[i], r = outs[i];
+        if (!r) continue;
+        if (r.engine === "llm+fast") { stats.llm++; if (r.llm_cached) stats.llm_cached++; }
+        else if (r.engine === "vector") stats.vector++;
+        else if (!r.llm_skipped) stats.llm_errors++;
+        save({ ...rec, result: r, stage: "final", analysed_at: new Date().toISOString() });
+      }
+    }).catch((e) => { stats.llm_errors += batch.length; console.error(e.message); }).finally(() => { running--; pump(); });
   }
 }
 
@@ -219,7 +239,7 @@ const routes = {
     if (body.message_id && !body.text) item = ds.items.find((i) => i.message_id === body.message_id) || results.get(body.message_id)?.item;
     if (!item && body.message_id && !body.text) throw Object.assign(new Error(`message_id ${body.message_id} không có trong dữ liệu`), { code: 404 });
     item ||= toItem({ message_id: body.message_id || `DEMO_${Date.now().toString(36)}`, content: body.text, platform: body.platform || "facebook", post_id: body.post_id, social_user_id: body.social_user_id, conversation_history: body.conversation_history, created_at: body.created_at || new Date().toISOString() }, ds);
-    const r = await analyze(item, track, { models, spam, llmCache });
+    const r = await analyze(item, track, { models, spam, llmCache, vectors });
     save({ result: r, item, source: "manual", stage: "final", received_at: new Date().toISOString() });
     return { ...view(results.get(r.message_id)), detail: r, explain: explain(results.get(r.message_id)) };
   },
