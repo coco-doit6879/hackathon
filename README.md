@@ -106,7 +106,27 @@ WebSocket BTC ─► ghi đĩa ngay (raw.jsonl) ─► bỏ trùng event_id ─�
 
 ## Kết quả đánh giá
 
-<!--EVAL-->
+Chấm trên **169 câu giữ riêng** (chia theo mẫu câu, không câu nào trùng mẫu với 453 câu dùng để tinh chỉnh). Chạy lại: `npm run eval`. Báo cáo đầy đủ (từng nhãn, ma trận nhầm lẫn, câu sai): `out/eval-llm/eval.md`.
+
+| Biến thể | Chủ đề acc / macro-F1 | Cảm xúc acc / macro-F1 | Ưu tiên acc / macro-F1 | Spam acc | ms/câu |
+|---|---|---|---|---|---|
+| Mô hình nhanh (Naive Bayes) | 50.9% / 49.7% | 55.0% / 50.3% | 62.1% / 44.7% | 100% | 1 |
+| AI (qwen2.5:7b, Ollama) + mô hình nhanh | **96.4% / 97.4%** | **93.5% / 94.7%** | **95.3% / 80.5%** | 100% | ~15 800* |
+
+\* Đo trên laptop, Ollama chạy song song với luồng trực tiếp; một mình thì khoảng 5 s/câu.
+
+**Độ tin cậy có ý nghĩa:** 72.8% số câu có độ tin cậy ≥ 0.7 và đúng chủ đề 95.1%. 31.4% bị đánh dấu mơ hồ, những câu này được chuyển người duyệt (AUTO005).
+
+**Chuẩn hoá (M1) có giúp không:** cùng mô hình nhanh, chấm trên 104/169 câu có teencode, thiếu dấu, emoji hoặc ký tự kéo dài:
+
+| | Chủ đề | Cảm xúc | Ưu tiên |
+|---|---|---|---|
+| Câu gốc | 48.1% | 39.4% | 55.8% |
+| Đã chuẩn hoá | 45.2% | **53.8%** | 55.8% |
+
+Chuẩn hoá tăng cảm xúc thêm 14 điểm; chủ đề gần như không đổi vì từ khoá chủ đề thường đã đủ rõ.
+
+**Lỗi còn lại:** câu hỏi lịch "Bài cũ ghi thứ 6 mà sao lịch mới lại thứ 7?" bị chấm trung lập (nhãn là tiêu cực); "Tập mới mở không được dù đã tới giờ" bị xếp vào lịch phát thay vì lỗi phát; câu thiếu ngữ cảnh "Vậy còn cái kia thì thế nào ạ?" được gắn mơ hồ và chuyển người duyệt, nhưng chủ đề vẫn lệch nhãn.
 
 ## Bộ test (`npm test`)
 
