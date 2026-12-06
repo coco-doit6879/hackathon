@@ -15,6 +15,22 @@
       }
     },
     {
+      "name": "intel-claude",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "src/intel-server.js"
+      ],
+      "port": 3300,
+      "env": {
+        "PORT": "3300",
+        "LLM_PROVIDER": "anthropic",
+        "LLM_MODEL": "claude-haiku-5-5",
+        "LLM_CONCURRENCY": "8",
+        "STREAM_AUTOCONNECT": "true",
+        "INTEL_DIR": "data/intel-claude"
+      }
+    },
+    {
       "name": "intel-replay-test",
       "runtimeExecutable": "node",
       "runtimeArgs": [
