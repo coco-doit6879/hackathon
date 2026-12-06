@@ -31,6 +31,13 @@ input, textarea, select { background: var(--bg); border: 1px solid var(--line); 
 .wrap { padding: 16px 20px; display: grid; gap: 14px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; min-width: 0; }
 .card > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
+#alerts { display: grid; gap: 8px; margin-bottom: 10px; }
+#alerts:empty { display: none; }
+.alert { border-left: 4px solid var(--p-high); padding: 8px 12px; cursor: pointer; }
+.alert.critical { border-left-color: var(--p-urgent); }
+.alert b { margin-right: 6px; }
+.alert small { color: var(--muted, #888); }
+.ground { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: rgba(80, 140, 255, .08); }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .kpi b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
 .kpi span { color: var(--muted); font-size: 12px; }
@@ -86,6 +93,7 @@ td.heat { color: #fff; font-weight: 600; text-align: center; }
 </header>
 
 <div class="wrap">
+  <section id="alerts"></section>
   <section class="kpis" id="kpis"></section>
 
   <section class="grid2">
@@ -157,6 +165,7 @@ function card(r, full = true) {
     ${r.normalization_changes?.length ? `<div class="muted" style="font-size:12px">Đã sửa: ${r.normalization_changes.map(esc).join(" · ")}</div>` : ""}
     ${r.action ? `<div style="margin-top:6px"><span class="lbl">Xử lý (Automation_Policy ${esc(r.action_rule)})</span><b>${esc(ACTION[r.action] || r.action)}</b> · ${esc(r.action_reason)}</div>` : ""}
     ${r.film_context ? `<div style="margin-top:6px"><span class="lbl">Phim (catalog BTC)</span>${esc(r.film_context)}</div>` : ""}
+    ${r.grounding ? `<div class="ground"><span class="lbl">Đối chiếu lịch phát (Episodes + Schedule_History)</span>${esc(r.grounding.answer)}${r.grounding.mismatch ? `<br><span class="amb">⚠ ${esc(r.grounding.mismatch)}</span>` : ""}${r.grounding.evidence?.length ? `<div class="muted" style="font-size:12px">Bằng chứng: ${r.grounding.evidence.map(esc).join(" · ")}</div>` : ""}</div>` : ""}
     ${r.conversation_history ? `<div style="margin-top:6px"><span class="lbl">Ngữ cảnh</span>${esc(r.conversation_history)}</div>` : ""}
     ${r.priority_reasons?.length ? `<div style="margin-top:6px"><span class="lbl">Lý do ưu tiên</span><ul class="reasons">${r.priority_reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
     ${r.is_ambiguous ? `<div style="margin-top:6px" class="amb"><span class="lbl">Vì sao mơ hồ</span><ul class="reasons">${r.ambiguity_reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
@@ -193,8 +202,23 @@ async function refresh() {
     tile(s.avg_confidence == null ? "–" : `${Math.round(s.avg_confidence * 100)}%`, "độ tin cậy trung bình"),
     tile(state.eval ? pct(Object.values(state.eval.variants).at(-1).topic) : "–", "chủ đề đúng (tập giữ riêng)", "npm run eval"),
   ].join("");
-  renderMatrix(s.matrix); renderEval(state.eval);
+  renderMatrix(s.matrix); renderEval(state.eval); renderAlerts(state.alerts || []);
 }
+
+function renderAlerts(list) {
+  const t = (v) => new Date(v).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+  const kv = (o) => Object.entries(o || {}).map(([k, v]) => `${esc(k)} ×${v}`).join(", ");
+  $("#alerts").innerHTML = list.slice(0, 4).map((a) => `<div class="card alert ${a.level}" data-q="${esc(a.film_id || "")}" data-topic="${a.kind === "topic" ? esc(a.topic) : ""}" title="Bấm để lọc các bình luận liên quan">
+    <b>${a.level === "critical" ? "🔴 Sự cố" : "🟠 Điểm nóng"}</b>
+    ${a.kind === "film" ? `Phim <b>${esc(a.film_title || a.film_id)}</b>: ${a.count} phàn nàn trong ${a.window_min / 60}h (${kv(a.topics)})` : `<b>${esc(a.label)}</b>: ${a.count} phàn nàn trong ${a.window_min / 60}h, gấp ${a.ratio ?? "∞"} lần mức thường (${a.baseline})`}
+    ${Object.keys(a.codes || {}).length ? ` · mã lỗi ${kv(a.codes)}` : ""} · ${kv(a.platforms)}
+    <br><small>${t(a.since)} → ${t(a.until)} · VD: "${esc(a.sample.at(-1) || "")}"</small></div>`).join("");
+}
+$("#alerts").onclick = (e) => {
+  const a = e.target.closest(".alert"); if (!a) return;
+  if (a.dataset.topic) { topicFilter = a.dataset.topic; $("#q").value = ""; } else { topicFilter = null; $("#q").value = a.dataset.q; }
+  viewName = "all"; document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === "all")); loadList();
+};
 
 function renderMatrix(m) {
   const rows = Object.entries(m).map(([t, c]) => [t, c, c.positive + c.neutral + c.negative + c.mixed]).sort((a, b) => b[2] - a[2]);

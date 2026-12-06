@@ -12,7 +12,7 @@ import { loadTrack } from "./config.js";
 import { loadDataset, splitLabeled, toItem, templateKey } from "./dataset.js";
 import { parseFile } from "./ingest.js";
 import { trainModels } from "./textmodel.js";
-import { analyze, SpamTracker } from "./analyze.js";
+import { analyze, SpamTracker, normalize } from "./analyze.js";
 import { llmEnabled, model, provider, llmStatus } from "./llm.js";
 
 const [cmd = "run"] = process.argv.slice(2).filter((a) => !a.startsWith("--") && !process.argv[process.argv.indexOf(a) - 1]?.startsWith("--"));
@@ -93,6 +93,23 @@ function metrics(pairs) { // [[expected, predicted]]
   return { n: pairs.length, accuracy: pairs.filter(([e, p]) => e === p).length / pairs.length, macro_f1: per.reduce((s, x) => s + x.f1, 0) / per.length, per_class: per, confusion };
 }
 
+
+// Original vs normalised text (đề bài: "so sánh bản gốc và bản chuẩn hoá"): the same fast classifier trained and
+// scored on raw comments vs on M1-normalised comments, on the whole holdout and on the "noisy" part of it
+// (teencode, missing diacritics, emoji, stretched letters - anything normalisation changed).
+function ablation(tune, test) {
+  const norm = (it) => ({ ...it, text: normalize(it.text).normalized });
+  const noisy = new Set(test.filter((t) => { const n = normalize(t.text); return n.changes.length || n.no_diacritics; }).map((t) => t.message_id));
+  const out = { noisy: noisy.size, total: test.length, variants: {} };
+  for (const [name, f] of [["original", (x) => x], ["normalized", norm]]) {
+    const m = trainModels(tune.map(f));
+    const score = (list, k) => list.length ? list.filter((t) => m[k].predict(f(t).text)[0]?.label === t.expected[k]).length / list.length : null;
+    const hard = test.filter((t) => noisy.has(t.message_id));
+    out.variants[name] = Object.fromEntries(["topic", "sentiment", "priority"].map((k) => [k, { all: score(test, k), noisy: score(hard, k) }]));
+  }
+  out.examples = test.filter((t) => noisy.has(t.message_id)).slice(0, 8).map((t) => { const n = normalize(t.text); return { message_id: t.message_id, original: t.text, normalized: n.normalized, changes: n.changes }; });
+  return out;
+}
 async function evaluate() {
   await banner();
   const ds = await loadDataset(DATA);
@@ -109,8 +126,11 @@ async function evaluate() {
   const seen = new Set(tune.map((t) => templateKey(t.text)));
   const overlap = test.filter((t) => seen.has(templateKey(t.text))).length;
   console.log(`tuning: ${tune.length} labeled · holdout: ${test.length} (never used for training or few-shot) · split by ${group} · holdout wordings also seen in tuning: ${overlap}`);
+  const abl = ablation(tune, test);
+  { const p = (x) => (x == null ? "–" : `${(x * 100).toFixed(1)}%`), o = abl.variants.original, n = abl.variants.normalized;
+    console.log(`original vs normalized (fast tier, ${abl.noisy}/${abl.total} holdout comments changed by M1): topic ${p(o.topic.all)} → ${p(n.topic.all)} · on changed comments ${p(o.topic.noisy)} → ${p(n.topic.noisy)} · sentiment on changed ${p(o.sentiment.noisy)} → ${p(n.sentiment.noisy)}`); }
   const variants = flag("fast-only") || !llmEnabled() ? [["fast", false]] : [["fast", false], ["llm+fast", true]];
-  const report = { track: track.id, data: DATA, engine: llmEnabled() ? `${provider()} · ${model()}` : "fast", tune: tune.length, holdout: test.length, created_at: new Date().toISOString(), variants: {} };
+  const report = { track: track.id, data: DATA, engine: llmEnabled() ? `${provider()} · ${model()}` : "fast", tune: tune.length, holdout: test.length, created_at: new Date().toISOString(), ablation: abl, variants: {} };
   for (const [name, useLLM] of variants) {
     const res = await pool(test, useLLM ? CONC : 8, (it) => analyze(it, track, { models, spam, useLLM }), name);
     const pairsOf = (k) => test.map((it, i) => [it.expected[k], res[i][k]]).filter(([e]) => e !== undefined);
@@ -144,6 +164,12 @@ function evalMarkdown(r) {
   const best = Object.values(r.variants).at(-1);
   md += `\n## Độ tin cậy có ý nghĩa không\n\n- ${pct(best.accuracy_when_confident.share)} số câu có độ tin cậy ≥ 0.7, đúng chủ đề ${pct(best.accuracy_when_confident.topic_acc)}.\n- ${pct(best.accuracy_when_ambiguous.share)} số câu bị đánh dấu mơ hồ, đúng chủ đề ${pct(best.accuracy_when_ambiguous.topic_acc)}.\n`;
   md += `\n## Chủ đề: từng nhãn\n\n| Nhãn | Số câu | Precision | Recall | F1 |\n|---|---|---|---|---|\n` + best.topic.per_class.map((c) => `| ${c.label} | ${c.support} | ${pct(c.precision)} | ${pct(c.recall)} | ${pct(c.f1)} |`).join("\n");
+  if (r.ablation) {
+    const a = r.ablation, p = (x) => (x == null ? "–" : pct(x));
+    md += `\n\n## Câu gốc vs câu đã chuẩn hoá (M1)\n\nCùng một mô hình nhanh, huấn luyện và chấm trên câu gốc so với câu đã chuẩn hoá. "Câu bị chuẩn hoá" = ${a.noisy}/${a.total} câu giữ riêng có teencode, thiếu dấu, emoji hoặc ký tự kéo dài.\n\n| | Chủ đề (tất cả) | Chủ đề (câu bị chuẩn hoá) | Cảm xúc (tất cả) | Cảm xúc (câu bị chuẩn hoá) | Ưu tiên (tất cả) | Ưu tiên (câu bị chuẩn hoá) |\n|---|---|---|---|---|---|---|\n`;
+    for (const [n, v] of Object.entries(a.variants)) md += `| ${n === "original" ? "Câu gốc" : "Đã chuẩn hoá"} | ${p(v.topic.all)} | ${p(v.topic.noisy)} | ${p(v.sentiment.all)} | ${p(v.sentiment.noisy)} | ${p(v.priority.all)} | ${p(v.priority.noisy)} |\n`;
+    md += `\n| message_id | Câu gốc | Đã chuẩn hoá | Thay đổi |\n|---|---|---|---|\n` + a.examples.map((e) => `| ${e.message_id} | ${e.original.replace(/\|/g, "/")} | ${e.normalized.replace(/\|/g, "/")} | ${e.changes.join("; ").replace(/\|/g, "/")} |`).join("\n");
+  }
   const labels = Object.keys(best.topic.confusion);
   md += `\n\n## Ma trận nhầm lẫn chủ đề (hàng = nhãn đúng, cột = dự đoán)\n\n| | ${labels.join(" | ")} |\n|---|${labels.map(() => "---").join("|")}|\n` + labels.map((e) => `| **${e}** | ${labels.map((p) => best.topic.confusion[e][p] || "").join(" | ")} |`).join("\n");
   md += `\n\n## Một số câu sai\n\n| message_id | Câu | Đúng | Dự đoán | Tin cậy | Mơ hồ |\n|---|---|---|---|---|---|\n` + best.errors.map((e) => `| ${e.message_id} | ${e.text.replace(/\|/g, "/")} | ${e.expected} | ${e.got} | ${e.confidence} | ${e.ambiguous ? "có" : ""} |`).join("\n") + "\n";

@@ -6,6 +6,7 @@ import path from "node:path";
 import readXlsxFile, { readSheet } from "read-excel-file/node";
 import { parseCsv } from "./ingest.js";
 import { fold } from "./pipeline/preprocess.js";
+import { groundSchedule } from "./knowledge.js";
 
 const key = (h) => fold(String(h ?? "")).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
@@ -79,6 +80,7 @@ export function toItem(m, ctx = {}) {
     post_context: post ? String(first(post, ["content", "post_content", "text", "caption", "title", "noi_dung"]) ?? "") : "",
     film: film ? { film_id: film.film_id, title: film.title, access_tier: film.access_tier, genre: film.genre, content_type: film.content_type } : undefined,
     film_context: filmContext(film, created),
+    grounding: groundSchedule({ text: String(first(m, F.text) ?? ""), film_id: film?.film_id, created_at: created }, ctx.films || new Map()) || undefined,
     parent_message_id: first(m, F.parent) || undefined,
     like_count: Number(first(m, ["likes_count", "like_count", "likes", "reactions", "reaction_count"]) || 0),
     film_id: first(m, ["film_id", "movie_id", "content_id"]) || undefined,
@@ -131,7 +133,7 @@ export async function loadReference(dir = process.env.REFERENCE_DIR || "datasets
 /** Film id -> { title, genre, access_tier, episodes, schedule } for the LLM prompt and the dashboard. */
 function filmIndex(ref) {
   const films = new Map();
-  for (const f of ref.films || []) films.set(String(f.film_id), { film_id: String(f.film_id), title: f.title, content_type: f.content_type, genre: [f.genre, f.subgenre].filter(Boolean).join(" / "), access_tier: f.access_tier, status: f.status, episodes: [], schedule: [] });
+  for (const f of ref.films || []) films.set(String(f.film_id), { film_id: String(f.film_id), title: f.title, content_type: f.content_type, genre: [f.genre, f.subgenre].filter(Boolean).join(" / "), access_tier: f.access_tier, status: f.status, release_at: f.release_at, episodes: [], schedule: [] });
   for (const e of ref.episodes || []) films.get(String(e.film_id))?.episodes.push(e);
   for (const s of ref.schedule_history || []) films.get(String(s.film_id))?.schedule.push(s);
   return films;

@@ -1,6 +1,6 @@
-# AI Social Responder + local LLM (Ollama, NVIDIA GPU).
+# Bảng 1 Social Intelligence + local LLM (Ollama, NVIDIA GPU).
 #   docker compose up -d --build          -> http://localhost:3000
-#   TRACK=2 docker compose up -d          -> switch track at start (or switch in the dashboard)
+#   STREAM_AUTOCONNECT=false docker compose up -d   -> do not connect to the organisers' WebSocket on start
 # No NVIDIA GPU? run with the CPU override:  docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d
 # Use Claude instead of the local model: set LLM_PROVIDER=anthropic and ANTHROPIC_API_KEY in .env
 
@@ -47,11 +47,13 @@ services:
       LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
       LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
       OLLAMA_URL: http://ollama:11434
-      TRACK: ${TRACK:-3}
+      STREAM_AUTOCONNECT: ${STREAM_AUTOCONNECT:-true}
+      LLM_CONCURRENCY: ${LLM_CONCURRENCY:-2}
       PORT: "3000"
     volumes:
       - appdata:/app/data
-      - ./tracks:/app/tracks         # edit KB / track.json on the host, restart app to reload
+      - ./tracks:/app/tracks         # edit track.json on the host, restart app to reload
+      - ./datasets:/app/datasets     # re-run scripts/label-official.js on the host, restart app to reload
     depends_on:
       model-pull: { condition: service_completed_successfully }
 

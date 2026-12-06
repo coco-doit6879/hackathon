@@ -11,6 +11,7 @@ import { trainModels } from "./textmodel.js";
 import { analyze, SpamTracker } from "./analyze.js";
 import { StreamClient, OFFICIAL_URL } from "./stream.js";
 import { sentimentTrend } from "./trend.js";
+import { detectHotspots } from "./hotspots.js";
 import { llmEnabled, model, provider, llmStatus } from "./llm.js";
 
 const PORT = Number(process.env.PORT || 3000);
@@ -79,7 +80,7 @@ const view = (rec) => {
   return {
     message_id: r.message_id, platform: it.platform, created_at: it.created_at, author: it.author, likes: it.like_count, post_id: it.post_id, film_id: it.film_id,
     message_type: it.message_type, conversation_history: it.conversation_history, film_title: r.film_title, film_context: it.film_context,
-    action: r.action, action_rule: r.action_rule, action_reason: r.action_reason,
+    action: r.action, action_rule: r.action_rule, action_reason: r.action_reason, grounding: r.grounding,
     original: r.original, normalized: r.normalized, normalization_changes: r.normalization_changes,
     topic: r.topic, topic_label: r.topic_label, sentiment: r.sentiment, priority: r.priority, confidence: r.confidence,
     is_spam: r.is_spam, is_off_topic: r.is_off_topic, is_ambiguous: r.is_ambiguous, ambiguity_reasons: r.ambiguity_reasons,
@@ -102,6 +103,9 @@ function summary() {
     live_accuracy: labeled.length ? { n: labeled.length, topic: acc("topic"), sentiment: acc("sentiment"), priority: acc("priority") } : null,
   };
 }
+function alerts() {
+  return detectHotspots(all().map(({ item, result }) => ({ message_id: result.message_id, created_at: item.created_at, text: item.text, platform: item.platform, film_id: result.film_id, film_title: result.film_title, topic: result.topic, sentiment: result.sentiment, is_spam: result.is_spam })));
+}
 function latestEval() {
   const files = ["out/eval-llm/eval.json", "out/eval.json"].map((f) => path.join(ROOT, f)).filter((f) => fs.existsSync(f));
   if (!files.length) return null;
@@ -120,7 +124,8 @@ const routes = {
     engine: llmEnabled() ? { mode: "llm", provider: provider(), model: model() } : { mode: "fast" },
     stream: { ...stream.status, missing: stream.status.missing.slice(-5) },
     queue: { waiting: queue.length, running, ...stats, by_priority: queue.reduce((m, r) => ((m[r.result.priority] = (m[r.result.priority] || 0) + 1), m), {}) },
-    batch: batchJob, summary: summary(), eval: latestEval(),
+    batch: batchJob, summary: summary(), eval: latestEval(), alerts: alerts(),
+    actions: all().reduce((m, x) => ((m[x.result.action] = (m[x.result.action] || 0) + 1), m), {}),
   }),
   "GET /api/items": ({ query }) => {
     const v = query.get("view") || "priority", q = (query.get("q") || "").toLowerCase(), topic = query.get("topic"), sent = query.get("sentiment"), limit = Number(query.get("limit") || 200);
@@ -130,7 +135,7 @@ const routes = {
     if (v === "spam") list = list.filter((x) => x.result.is_spam || x.result.is_off_topic);
     if (topic) list = list.filter((x) => x.result.topic === topic);
     if (sent) list = list.filter((x) => x.result.sentiment === sent);
-    if (q) list = list.filter((x) => `${x.result.message_id} ${x.result.original} ${x.result.normalized}`.toLowerCase().includes(q));
+    if (q) list = list.filter((x) => `${x.result.message_id} ${x.result.original} ${x.result.normalized} ${x.result.film_id || ""} ${x.result.film_title || ""}`.toLowerCase().includes(q));
     list.sort(v === "priority" ? (a, b) => RANK[a.result.priority] - RANK[b.result.priority] || b.result.confidence - a.result.confidence || String(b.item.created_at).localeCompare(String(a.item.created_at)) : (a, b) => String(b.received_at).localeCompare(String(a.received_at)));
     return { total: list.length, items: list.slice(0, limit).map(view) };
   },
