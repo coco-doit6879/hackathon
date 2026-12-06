@@ -250,7 +250,7 @@ function spamSignals(item, norm, dup) {
   return { is_spam: strong, content: reasons.includes("mẫu quảng cáo / lừa đảo") || reasons.includes("có đường link"), reasons };
 }
 
-// ---------- M2/M3: LLM tier (Step 4: compact JSON for fast qwen2.5:3b) ----------
+// ---------- M2/M3: LLM tier (Step 4: compact JSON for fast qwen2.5:7b) ----------
 function schemaFor(track) {
   const topics = track.topics.map((t) => t.id);
   return z.object({
@@ -471,7 +471,7 @@ export async function analyze(item, track, ctx = {}) {
     || (vector_hit ? `vector cosine ${(vector_hit.similarity * 100).toFixed(1)}% (${vector_hit.source})` : null)
     || (fastSure ? "mô hình nhanh chắc ≥ 99%" : null);
 
-  // Step 4: Final stop — qwen2.5:3b only for ~15% hard cases
+  // Step 4: Final stop — qwen2.5:7b only for ~15% hard cases
   let llm = ctx.precomputedLlm || null, llm_error;
   const useLLM = !llm && llmEnabled() && ctx.useLLM !== false && !llm_skipped && !(ctx.cascade && nb && nb.topic[0]?.p >= ctx.cascade && nb.sentiment[0]?.p >= ctx.cascade && !spam.reasons.length && !suspect);
   let llm_cached = false;

@@ -118,7 +118,7 @@ async function ingest(item, source, meta = {}) {
   spam.check(item);
   const fast = await analyze(item, track, { models, spam, vectors, useLLM: false });
   stats.fast++;
-  // Step 3/4 gate: only hard cases (~15%) enter the qwen2.5:3b micro-batch queue
+  // Step 3/4 gate: only hard cases (~15%) enter the qwen2.5:7b micro-batch queue
   const needsModel = llmEnabled() && !fast.llm_skipped;
   if (fast.llm_skipped) {
     const bucket = fast.engine === "vector" ? "vector" : fast.engine === "memory" ? "memory" : fast.rule_final ? "rules" : "fast_sure";
@@ -152,7 +152,7 @@ function schedulePump() {
 
 function pump() {
   while (manualActive === 0 && running < CONC && queue.length) {
-    // Step 4: micro-batch 5-10 hard cases into a single qwen2.5:3b call across CONC parallel workers
+    // Step 4: micro-batch 5-10 hard cases into a single qwen2.5:7b call across CONC parallel workers
     const batch = queue.splice(0, BATCH_SIZE);
     running++;
     analyzeBatch(batch.map((r) => r.item), track, { models, spam, llmCache, vectors }).then((outs) => {

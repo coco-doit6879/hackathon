@@ -1,5 +1,5 @@
 // WebSocket Load Test: sends RATE unique messages/second for DURATION seconds (default: 100 msg/s x 20s = 2,000 UNIQUE messages)
-// through the real WebSocket -> StreamClient -> multi-threaded Ingest Pool -> Vector -> qwen2.5:3b pipeline.
+// through the real WebSocket -> StreamClient -> multi-threaded Ingest Pool -> Vector -> qwen2.5:7b pipeline.
 // Usage: node scripts/load-test-ws.js [--rate 100] [--duration 20] [--target http://localhost:3100] [--ws-port 8095]
 import { WebSocketServer } from "ws";
 import crypto from "node:crypto";

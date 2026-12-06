@@ -4,7 +4,7 @@ Hệ thống đọc bình luận mạng xã hội của LumaPlay từ luồng We
 
 | Yêu cầu | Hệ thống làm gì |
 |---|---|
-| **M1** chuẩn hoá, lọc spam | Bung teencode, đánh dấu emoji theo nghĩa, rút ký tự kéo dài, che SĐT/email/số thẻ. Giữ nguyên câu gốc và liệt kê từng thay đổi. Phát hiện spam theo mẫu, link, cùng nội dung từ nhiều tài khoản trong 60 phút, tài khoản đăng lặp. |
+| **M1** chuẩn hoá, lọc spam | Bung teencode, đánh dấu emoji theo nghĩa, rút ký tự kéo dài, che SĐT/email/số thẻ. Giữ nguyên câu gốc và liệt kê từng thay đổi. Phát hiện spam theo mẫu, link, cùng nội dung từ nhiều tài khoản trong 60 phút, tài khoản đăng lặp. Phát hiện ngôn từ bậy/toxic, phân biệt với tiếng lóng khen kiểu Gen Z ("hay vcl", "đỉnh vl" là khen, không phải toxic); câu toxic được che chữ bậy và không bao giờ tự trả lời. |
 | **M2** chủ đề, cảm xúc | 13 chủ đề của LumaPlay (`tracks/social-intelligence/track.json`), 4 mức cảm xúc, nhận diện mỉa mai. |
 | **M3** ưu tiên, độ tin cậy, ca mơ hồ | 4 mức ưu tiên kèm lý do. Độ tin cậy đến từ việc hai tầng phân loại có đồng ý với nhau không. Ca mơ hồ luôn có lý do bằng tiếng Việt (câu quá ngắn, "cái đó thì sao?", hai tầng bất đồng, nhắc phim khác bài đăng...). |
 | **M4** chạy lô, xuất theo `message_id`, đánh giá | `npm run batch` xuất CSV/JSON theo `message_id`, chạy tiếp được nếu bị ngắt. `npm run eval` chấm trên tập giữ riêng, tách theo **mẫu câu** để không có câu nào gần giống câu đã dùng khi tinh chỉnh. |
@@ -44,14 +44,17 @@ Máy không có GPU NVIDIA: `docker compose -f docker-compose.yml -f docker-comp
 | Lệnh | Việc |
 |---|---|
 | `npm start` | Dashboard + API (cổng `PORT`, mặc định 3000) |
-| `npm test` | Bộ test (không cần AI, ~1 giây) |
+| `npm test` | Bộ test (không cần AI, ~4 giây) |
 | `npm run eval` | Đánh giá trên tập giữ riêng → `out/eval.md`. Thêm `-- --fast-only` để chỉ chạy tầng nhanh |
 | `npm run batch` | Phân tích toàn bộ `Social_Messages` → `out/results.csv`. `-- --input file.csv` cho file khác |
+| `npm run eval:sarcasm` | Chấm bộ câu mỉa mai `test/fixtures/sarcasm.json` bằng AI đang cấu hình |
+| `npm run test:api` | Gọi thật `POST /api/analyze` với các ca trong `test/cases/mentor-cases.json` (mentor sửa được) → `out/test-report.{md,csv,json}` |
+| `npm run data:check` | Kiểm tra chất lượng dữ liệu (thiếu, trùng, sai định dạng, lịch hết hiệu lực) → `out/data-quality.{md,json}` |
 | `npm run record` | Ghi luồng BTC ra `data/official/stream.jsonl` (tự kết nối lại, theo dõi sequence gap) |
 | `npm run label` | Dựng lại `datasets/official` từ những gì đã ghi |
 | `npm run mock-ws` | Luồng WebSocket giả lập trên máy (ws://localhost:8090/...) để thử khi BTC chưa phát |
 
-Biến môi trường: `LLM_PROVIDER` (ollama / anthropic / mock), `LLM_MODEL`, `OLLAMA_URL`, `LLM_CONCURRENCY` (mặc định 2), `STREAM_URL`, `STREAM_AUTOCONNECT`, `DATA_DIR`, `REFERENCE_DIR` (mặc định `datasets/btc`).
+Biến môi trường: `LLM_PROVIDER` (ollama / anthropic / mock), `LLM_MODEL` (mặc định `qwen2.5:7b`), `OLLAMA_URL`, `OLLAMA_TIMEOUT_MS`, `OLLAMA_NUM_CTX`, `LLM_CONCURRENCY` (số lời gọi AI song song, mặc định 1; Docker đặt 2), `LLM_BATCH_SIZE` / `LLM_BATCH_WAIT_MS` (gộp nhiều ca khó vào một lần gọi AI), `INGEST_CONCURRENCY` (mặc định 16), `VECTOR_WORKERS` / `VECTOR_DISABLED` / `EMBED_MODEL` (tầng vector), `STREAM_URL`, `STREAM_AUTOCONNECT`, `DATA_DIR`, `INTEL_DIR`, `REFERENCE_DIR` (mặc định `datasets/btc`).
 
 ## Demo 3 ca do BTC chọn
 
@@ -72,30 +75,37 @@ curl.exe -s localhost:3000/api/analyze -H "content-type: application/json" -d '{
 | `POST /api/analyze` | `{text, conversation_history?, social_user_id?, post_id?, platform?}` hoặc `{message_id}` |
 | `GET /api/items?view=priority\|ambiguous\|spam\|all&q=&topic=&sentiment=` | Danh sách đã phân tích |
 | `GET /api/items/:message_id` | Chi tiết một bình luận |
-| `GET /api/export.csv` | Xuất toàn bộ theo `message_id` |
+| `GET /api/export.csv`, `GET /api/export.xlsx` | Xuất toàn bộ theo `message_id` (CSV hoặc Excel nhiều sheet) |
 | `GET /api/state` | Trạng thái luồng, hàng đợi AI, thống kê, cảnh báo, kết quả đánh giá |
-| `POST /api/batch`, `POST /api/upload` | Chạy lô bộ dữ liệu / file CSV, Excel, JSON tải lên |
+| `POST /api/batch`, `POST /api/upload`, `POST /api/batch/upload` | Chạy lô bộ dữ liệu / file CSV, Excel, JSON tải lên |
 | `POST /api/stream/connect`, `/disconnect` | Bật/tắt luồng BTC |
 | `POST /api/brief` | `{hours}` → bản tin tình hình kèm `message_id` dẫn chứng |
 | `POST /api/replay`, `/api/replay/stop` | `{rate, limit?, fresh?}` phát lại luồng đã ghi |
+| `GET /api/trend` | Diễn biến số bình luận theo thời gian |
+| `GET /api/test-suite`, `POST /api/test-suite/run` | Bộ ca kiểm thử API và chạy thử |
+| `GET /api/data-quality` | Báo cáo chất lượng dữ liệu |
+| `GET /api/eval/datasets`, `POST /api/eval/run`, `POST /api/eval/baseline` | Chạy đánh giá trên dashboard, so với mốc |
+| `GET /api/health`, `POST /api/queue/clear`, `POST /api/reset` | Kiểm tra sống, xoá hàng đợi AI, xoá kết quả và đếm lại từ 0 |
 
 ## Kiến trúc
 
 ```
-WebSocket BTC ─► ghi đĩa ngay (raw.jsonl) ─► bỏ trùng event_id ─► gửi lại cùng message_id: ghi nhận, không phân tích lại
+WebSocket BTC ─► ghi đĩa ngay (raw.jsonl) ─► bỏ trùng event_id ─► cùng message_id trong cùng phiên + vòng: không phân tích lại
                                                                      │
                        Social_Profiles, Films, Schedule_History ─►  ghép ngữ cảnh + đối chiếu lịch
                                                                      │
-                                  M1 chuẩn hoá + spam ─► tầng nhanh (Naive Bayes, <1 ms) ─► kết quả hiện ngay
+                       16 luồng nhận song song ─► M1 chuẩn hoá + spam + toxic ─► tầng nhanh (Naive Bayes, <1 ms) ─► kết quả hiện ngay
                                                                      │
-                                  tầng AI (qwen2.5 / Claude) + 8 câu có nhãn gần nhất (BM25)
-                                  xếp hàng theo ưu tiên: khẩn cấp chạy trước
+                       chốt ngay, không gọi AI: bộ nhớ nhãn │ quy tắc chắc chắn │ vector MiniLM │ mô hình nhanh ≥ 99% │ cache kết quả AI
+                                                                     │ (còn lại: ca khó)
+                                  tầng AI (qwen2.5:7b / Claude) + 8 câu có nhãn gần nhất (BM25), gộp nhiều ca một lần gọi
+                                  xếp hàng theo ưu tiên: khẩn cấp chạy trước, cùng mức thì câu mới nhất trước
                                                                      │
                        hợp nhất: độ tin cậy, ca mơ hồ, ưu tiên ─► Automation_Policy ─► dashboard / CSV / cảnh báo
 ```
 
 - Hai tầng: tầng nhanh trả kết quả tức thì cho mọi bình luận; tầng AI tinh chỉnh sau, theo thứ tự ưu tiên. AI lỗi thì giữ kết quả tầng nhanh và ghi rõ lỗi.
-- Luồng chỉ đọc, không ACK, kết nối lại không phát lại: mọi bản tin được ghi đĩa trước khi xử lý, chống trùng theo `event_id`, chống phân tích lại theo `business_event_id`/`message_id`, đếm sequence gap, backoff tối đa 30 giây.
+- Luồng chỉ đọc, không ACK, kết nối lại không phát lại: mọi bản tin được ghi đĩa trước khi xử lý, chống trùng theo `event_id`, chống phân tích lại theo `business_event_id`/`message_id` trong cùng phiên và cùng vòng (BTC phát lại dữ liệu theo vòng `cycle_id`, mỗi vòng gửi lại các `message_id` cũ: vòng mới được xử lý lại để dashboard vẫn chạy), đếm sequence gap, backoff tối đa 30 giây.
 - Kết quả lưu ở `data/intel/results.jsonl`, khởi động lại không mất.
 
 ## Dữ liệu và nhãn
@@ -141,24 +151,39 @@ Chuẩn hoá tăng cảm xúc thêm 14 điểm; chủ đề gần như không đ
 | `test/analysis.test.js` | đủ trường đầu ra; chiếm tài khoản → khẩn cấp + chuyển chuyên trách; trừ tiền hai lần; viết tắt không dấu; spam; thiếu ngữ cảnh có/không có lịch sử; bản quyền; ngưỡng Automation_Policy; chạy lại cho cùng kết quả |
 | `test/stream.test.js` | trùng event_id, gửi lại cùng message_id, ghi đĩa trước khi xử lý, sequence gap, khởi động lại không phân tích lại, bản tin điều khiển |
 | `test/brief-explain.test.js` | bản tin chỉ đếm trong khung giờ, bỏ câu demo, mọi `message_id` dẫn chứng đều có thật; từ quyết định nhãn giữ nguyên cách viết gốc |
+| `test/sarcasm.test.js` | câu mỉa mai không bao giờ thành tích cực hay tự trả lời; khen thật không bị bắt nhầm; chê đùa mà thực ra là khen |
+| `test/genz-toxic.test.js` | bung tiếng lóng Gen Z; "hay vcl" là khen, không toxic; chửi thật và chữ bậy viết lách được đánh dấu, che và không tự trả lời; không báo nhầm trên dữ liệu BTC |
+| `test/api-suite-and-eval.test.js` | bộ ca kiểm thử gọi thật `/api/analyze`; các API dashboard: test-suite, eval + mốc, data-quality, biểu đồ, xuất xlsx |
+| `test/xlsx-and-quality.test.js` | file Excel nhiều sheet đọc lại được; kiểm tra dữ liệu bắt thiếu, trùng, sai định dạng, lịch hết hiệu lực |
 | `test/data-grounding.test.js` | múi giờ +07:00; tập giữ riêng không rò rỉ mẫu câu; ghép Films/Social_Profiles; đối chiếu lịch Frost & Glow (POL012); tên phim trong câu khác bài đăng; hỏi tập của phim lẻ; điểm nóng |
 
 ## Cấu trúc
 
 ```
 src/intel-server.js   server Bảng 1: luồng, hàng đợi AI, API, dashboard
-src/analyze.js        M1–M3 + định tuyến Automation_Policy
-src/textmodel.js      Naive Bayes + BM25 (tầng nhanh, chọn ví dụ cho AI)
+src/analyze.js        M1–M3, toxic, mỉa mai + định tuyến Automation_Policy
+src/textmodel.js      Naive Bayes + BM25 (tầng nhanh, chọn ví dụ cho AI) + bộ nhớ nhãn
+src/vector.js         tầng vector MiniLM (chạy trong vector-worker.js)
+src/llm.js            gọi AI: Ollama / Claude / mock
 src/dataset.js        đọc bảng BTC, ghép Films / Social_Profiles, tách tập giữ riêng
 src/knowledge.js      đối chiếu lịch phát
 src/hotspots.js       cảnh báo điểm nóng
 src/brief.js          bản tin tình hình
 src/stream.js         client WebSocket chỉ đọc
 src/batch.js          chạy lô + đánh giá
+src/eval-engine.js    đánh giá trên dashboard, so với mốc
+src/api-test-runner.js  bộ ca kiểm thử API
+src/data-quality.js   kiểm tra chất lượng dữ liệu
+src/xlsx.js           xuất Excel
+src/trend.js          diễn biến theo thời gian
 public/intel.html     dashboard
 tracks/social-intelligence/track.json   chủ đề, mức ưu tiên, từ khoá khủng hoảng
 datasets/official     luồng BTC đã ghi + nhãn nhóm tự gán
 datasets/btc          gói Users và Films của BTC
+test/cases            ca kiểm thử API mentor sửa được
+.github/workflows     CI chạy npm test
 ```
+
+**Lưu ý:** trong Docker (image Alpine), tầng vector chưa chạy được vì onnxruntime cần glibc; hệ thống tự bỏ qua tầng này và vẫn dùng các tầng còn lại.
 
 Khung trả lời tự động (Track 3) cũ vẫn còn: `npm run start:reply`, xem `docs/README-responder.md`.

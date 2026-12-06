@@ -7,7 +7,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 
-const DEFAULT_MODEL = { anthropic: "claude-opus-5-5", ollama: "qwen2.5:3b" };
+const DEFAULT_MODEL = { anthropic: "claude-opus-5-5", ollama: "qwen2.5:7b" };
 
 export function provider() {
   if (process.env.LLM_MODE === "mock") return "mock";
